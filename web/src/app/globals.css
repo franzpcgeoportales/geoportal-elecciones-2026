@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: #f4f6f8;
+  color: #0f172a;
+}
+
+/* Leaflet */
+.leaflet-container {
+  font: inherit;
+  background: #eef1f5;
+}
+
+.leaflet-control-attribution {
+  font-size: 9px;
+}
+
+/* Tooltip del coropleto (se construye con textContent, nunca con HTML ajeno) */
+.leaflet-tooltip.tt {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.leaflet-tooltip.tt::before {
+  display: none;
+}
+
+.tt-caja {
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
+}
+
+.tt-titulo {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.tt-fila {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #475569;
+}
+
+.tt-punto {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+}
+
+.tt-candidato {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #94a3b8;
+}

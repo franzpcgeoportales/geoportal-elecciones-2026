@@ -1,0 +1,79 @@
+ELECCIONES SECCIONALES Y CPCCS - ECUADOR, 29 DE NOVIEMBRE DE 2026
+Fuente: https://elecciones.cne.gob.ec/ (resultados preliminares).
+Corte del CNE: entre "martes, 1 de diciembre de 2026 7:55:05" y "martes, 1 de diciembre de 2026 8:55:05".
+
+UN SOLO ARCHIVO: elecciones_2026.gpkg (GeoPackage, EPSG:4326)
+
+  Capas vectoriales (solo limites y nombres; sin datos de elecciones anteriores)
+    provincias  (24)    ID, CODPRO, PROVINCIA
+    cantones    (221)   ID, CODPRO, PROVINCIA, CODCAN, CANTON
+    parroquias  (1235)  ID, CODPRO, PROVINCIA, CODCAN, CANTON, CODPAR, PARROQUIA, TIPO (URBANA / RURAL)
+
+  Tablas (sin geometria)
+    resultados  (27690 filas)  una fila por candidato o lista, en cada territorio y dignidad
+    territorios (2609 filas)   una fila por territorio y dignidad (resumen para pintar el mapa)
+
+ADICIONAL: resultados.csv (UTF-8) es la misma tabla 'resultados', para vincularla por ID.
+
+COMO SE USA
+  Todo se une por el campo ID, que es igual en las capas y en las tablas:
+    PRO-11 = provincia 11 | CAN-305 = canton 305 | PAR-285 = parroquia 285
+    CIR-260-1 = circunscripcion 1 del canton 260 | NAC = total nacional
+  Orden de candidatos de un territorio:
+    SELECT * FROM resultados WHERE COD_DIGNIDAD = 17 AND ID = 'PRO-11' ORDER BY PUESTO
+  Mapa de ganadores de una dignidad: unir la capa con 'territorios' filtrada por COD_DIGNIDAD y NIVEL.
+
+DICCIONARIO
+  Comunes a las dos tablas
+    COD_DIGNIDAD, DIGNIDAD  17 prefecto | 18 alcalde | 19 concejales urbanos | 20 concejales rurales |
+                            21 concejales urbanos por circunscripcion | 22 vocales de junta parroquial rural |
+                            23 CPCCS mujeres | 24 CPCCS hombres | 25 CPCCS pueblos, nacionalidades y exterior
+    NIVEL        NACIONAL, PROVINCIA, CANTON, CIRCUNSCRIPCION o PARROQUIA
+    ID           clave del territorio (ver arriba)
+    TERRITORIO   nombre del territorio segun el CNE
+  resultados
+    PUESTO       orden por votos dentro del territorio y la dignidad (1 = mas votado)
+    CANDIDATO    nombre del candidato; en concejales y juntas (voto por lista) repite la organizacion
+    ORGANIZACION partido, movimiento o alianza
+    LISTAS       numeros de lista del CNE; en alianzas vienen pegados (2017070 = listas 2, 17 y 70)
+    VOTOS, PORCENTAJE   votos y porcentaje sobre votos validos
+  territorios
+    PROVINCIA, CANTON            a que provincia y canton pertenece el territorio
+    CANDIDATO_1, ORGANIZACION_1, VOTOS_1, PORC_1   el mas votado
+    CANDIDATO_2, ORGANIZACION_2, VOTOS_2, PORC_2   el segundo
+    N_OPCIONES   numero de candidatos o listas
+    VOTOS_VALIDOS, NULOS, BLANCOS, SUFRAGANTES, ELECTORES
+    PARTICIPACION   sufragantes / electores, en porcentaje
+    ACTAS_VALIDAS, ACTAS_NOVEDAD, ACTAS_PENDIENTES   avance del escrutinio
+    CORTE_CNE    fecha y hora de la ultima carga del CNE para ese dato
+
+COBERTURA (territorios con resultados / cuantos tienen poligono en las capas)
+                                                            TERRITORIOS  CON_POLIGONO
+DIGNIDAD                                   NIVEL                                     
+ALCALDE                                    CANTON                   222           221
+CONCEJALES RURALES                         CANTON                   182           182
+                                           CIRCUNSCRIPCION           15             0
+CONCEJALES URBANOS                         CANTON                   205           204
+CONCEJALES URBANOS POR CIRCUNSCRIPCION     CANTON                    17            17
+                                           CIRCUNSCRIPCION           38             0
+CPCCS - HOMBRES                            CANTON                   260           221
+                                           NACIONAL                   1             0
+                                           PROVINCIA                 27            24
+CPCCS - MUJERES                            CANTON                   260           221
+                                           NACIONAL                   1             0
+                                           PROVINCIA                 27            24
+CPCCS - PUEBLOS, NACIONALIDADES Y EXTERIOR CANTON                   260           221
+                                           NACIONAL                   1             0
+                                           PROVINCIA                 27            24
+PREFECTO Y VICEPREFECTO                    CANTON                   219           218
+                                           PROVINCIA                 23            23
+VOCALES DE JUNTA PARROQUIAL RURAL          PARROQUIA                824           818
+
+NOTAS
+  - El CNE solo publica resultados por parroquia para las juntas parroquiales rurales; las demas
+    dignidades llegan hasta canton (o circunscripcion).
+  - Circunscripciones, total nacional y voto en el exterior (provincias 26 a 28 y sus paises) estan
+    en las tablas pero no tienen poligono.
+  - Territorios nuevos que no existen en la cartografia: canton Sevilla Don Bosco y algunas parroquias.
+  - Para actualizar: descargar_cantones.py --actualizar, descargar_parroquias.py --actualizar
+    y consolidar_geoportal.py (este paquete se regenera completo).

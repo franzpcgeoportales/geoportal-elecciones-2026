@@ -1,0 +1,769 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FeatureCollection, Geometry } from "geojson";
+import Mapa from "@/components/Mapa";
+import type {
+  Candidato,
+  CandidatoNacional,
+  Detalle,
+  Dignidad,
+  Kpi,
+  NivelMapa,
+  Organizacion,
+  PropiedadTerritorio,
+} from "@/lib/tipos";
+
+type Props = {
+  dignidades: Dignidad[];
+  kpis: Kpi[];
+  huellaInicial: string | null;
+};
+
+const NOMBRE_NIVEL: Record<NivelMapa, string> = {
+  PROVINCIA: "provincias",
+  CANTON: "cantones",
+  PARROQUIA: "parroquias",
+};
+
+const nf = new Intl.NumberFormat("es-EC");
+
+function numero(v: number | null | undefined) {
+  return v == null ? "—" : nf.format(v);
+}
+
+function porcentaje(v: number | null | undefined, decimales = 1) {
+  return v == null ? "—" : `${v.toFixed(decimales)}%`;
+}
+
+function fechaCorte(v: string | Date | null | undefined) {
+  if (!v) return "sin fecha";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return "sin fecha";
+  return new Intl.DateTimeFormat("es-EC", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "America/Guayaquil",
+  }).format(d);
+}
+
+function capitalizar(texto: string) {
+  return texto
+    .toLowerCase()
+    .replace(/^([a-záéíóúñ])/, (m) => m.toUpperCase())
+    .replace(/\bcpccs\b/g, "CPCCS");
+}
+
+export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
+  const [cod, setCod] = useState(18);
+  const [version, setVersion] = useState(0);
+  const [datos, setDatos] = useState<FeatureCollection<Geometry, Record<string, unknown>> | null>(null);
+  const [orgs, setOrgs] = useState<Organizacion[]>([]);
+  const [candidatos, setCandidatos] = useState<CandidatoNacional[]>([]);
+  const [votosValidosNacional, setVotosValidosNacional] = useState(0);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"leyenda" | "ranking" | "territorios">("leyenda");
+  const [filtro, setFiltro] = useState<string | null>(null);
+  const [seleccion, setSeleccion] = useState<string | null>(null);
+  const [enfocar, setEnfocar] = useState<string | null>(null);
+  const [detalle, setDetalle] = useState<Detalle | null>(null);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [busqueda, setBusqueda] = useState("");
+  const huella = useRef(huellaInicial);
+
+  const dignidad = dignidades.find((d) => d.cod_dignidad === cod);
+  const kpi = kpis.find((k) => k.cod_dignidad === cod);
+  const modo = cod >= 23 ? "intensidad" : "partido";
+
+  // Cargar mapa y organizaciones de la dignidad elegida
+  useEffect(() => {
+    const control = new AbortController();
+    setCargando(true);
+    setError(null);
+    Promise.all([
+      fetch(`/api/mapa?dignidad=${cod}`, {
+        signal: control.signal,
+        cache: "no-store",
+      }).then((r) => {
+        if (!r.ok) throw new Error("No se pudo cargar el mapa");
+        return r.json();
+      }),
+      fetch(`/api/organizaciones?dignidad=${cod}`, {
+        signal: control.signal,
+        cache: "no-store",
+      }).then((r) => (r.ok ? r.json() : { organizaciones: [] })),
+      cod >= 23
+        ? fetch(`/api/candidatos?dignidad=${cod}`, {
+            signal: control.signal,
+            cache: "no-store",
+          }).then((r) => (r.ok ? r.json() : { candidatos: [], votos_validos: 0 }))
+        : Promise.resolve(null),
+    ])
+      .then(([mapa, orgsResp, candResp]) => {
+        setDatos(mapa);
+        setOrgs(orgsResp.organizaciones ?? []);
+        setCandidatos(candResp?.candidatos ?? []);
+        setVotosValidosNacional(candResp?.votos_validos ?? 0);
+      })
+      .catch((e: Error) => {
+        if (e.name !== "AbortError") setError(e.message);
+      })
+      .finally(() => {
+        if (!control.signal.aborted) setCargando(false);
+      });
+    return () => control.abort();
+  }, [cod, version]);
+
+  // Detalle del territorio seleccionado
+  useEffect(() => {
+    if (!seleccion) {
+      setDetalle(null);
+      return;
+    }
+    let vivo = true;
+    setCargandoDetalle(true);
+    fetch(`/api/detalle?dignidad=${cod}&id=${encodeURIComponent(seleccion)}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: Detalle | null) => {
+        if (vivo) setDetalle(d);
+      })
+      .catch(() => {
+        if (vivo) setDetalle(null);
+      })
+      .finally(() => {
+        if (vivo) setCargandoDetalle(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [seleccion, cod]);
+
+  // Huella: si QGIS edita la base, se recargan los datos solos
+  useEffect(() => {
+    if (!huellaInicial) return;
+    const id = setInterval(async () => {
+      try {
+        const r = await fetch("/api/estado", { cache: "no-store" });
+        if (!r.ok) return;
+        const d: { huella?: string } = await r.json();
+        if (d.huella && d.huella !== huella.current) {
+          huella.current = d.huella;
+          setVersion((v) => v + 1);
+        }
+      } catch {
+        /* sin conexión: se reintenta en el próximo ciclo */
+      }
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [huellaInicial]);
+
+  const features = datos?.features ?? [];
+  const diferencia = features.length - (kpi?.territorios ?? 0);
+
+  const rangoPorc = useMemo(() => {
+    const valores = features
+      .map((f) => Number(f.properties?.porc_1 ?? 0))
+      .filter((v) => v > 0);
+    return valores.length
+      ? { min: Math.min(...valores), max: Math.max(...valores) }
+      : { min: 0, max: 1 };
+  }, [features]);
+
+  const organizacionesPresentes = useMemo(
+    () =>
+      orgs
+        .filter((o) => o.territorios_presente > 0)
+        .sort(
+          (a, b) =>
+            b.territorios_primero - a.territorios_primero || b.votos - a.votos,
+        ),
+    [orgs],
+  );
+
+  const territoriosOrdenados = useMemo(() => {
+    const texto = busqueda.trim().toLowerCase();
+    return features
+      .map((f) => f.properties as PropiedadTerritorio)
+      .filter((p) => p.organizacion_1)
+      .filter((p) =>
+        texto
+          ? `${p.nombre} ${p.provincia ?? ""} ${p.canton ?? ""}`
+              .toLowerCase()
+              .includes(texto)
+          : true,
+      )
+      .sort((a, b) => (b.votos_1 ?? 0) - (a.votos_1 ?? 0));
+  }, [features, busqueda]);
+
+  const alElegir = (props: Record<string, unknown>) => {
+    const id = String(props.id ?? "");
+    if (!id) return;
+    setSeleccion(id);
+    setEnfocar(null);
+  };
+
+  const alElegirDeLista = (id: string) => {
+    setSeleccion(id);
+    setEnfocar(id);
+  };
+
+  const volver = () => {
+    setSeleccion(null);
+    setEnfocar(null);
+    setDetalle(null);
+  };
+
+  return (
+    <div className="flex h-dvh flex-col bg-[#f4f6f8]">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 md:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-900 text-[13px] font-bold text-white">
+            26
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate text-[15px] font-semibold leading-tight text-slate-900">
+              Elecciones seccionales y CPCCS 2026
+            </h1>
+            <p className="truncate text-[11px] text-slate-500">
+              Ecuador · resultados preliminares del CNE
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="hidden text-[12px] tabular-nums text-slate-600 md:inline">
+            Corte: {fechaCorte(kpi?.corte_cne)}
+          </span>
+          <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200">
+            PRELIMINAR
+          </span>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <aside className="order-2 w-full shrink-0 overflow-y-auto border-t border-slate-200 bg-white md:order-1 md:w-[380px] md:shrink-0 md:border-r md:border-t-0 lg:w-[400px]">
+          <div className="flex flex-col gap-4 p-4">
+            <label className="block">
+              <span className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                Dignidad
+              </span>
+              <select
+                value={cod}
+                onChange={(e) => {
+                  const nuevo = Number(e.target.value);
+                  setCod(nuevo);
+                  setSeleccion(null);
+                  setEnfocar(null);
+                  setFiltro(null);
+                  setBusqueda("");
+                  setDetalle(null);
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none focus:border-slate-900"
+              >
+                {dignidades.map((d) => (
+                  <option key={d.cod_dignidad} value={d.cod_dignidad}>
+                    {capitalizar(d.dignidad)}
+                  </option>
+                ))}
+              </select>
+              {dignidad?.descripcion && (
+                <span className="mt-1 block text-[11px] text-slate-500">
+                  {dignidad.descripcion}
+                </span>
+              )}
+            </label>
+
+            <div className="grid grid-cols-2 gap-2">
+              <KpiCard
+                titulo="Territorios"
+                valor={numero(kpi?.territorios ?? features.length)}
+                nota={
+                  diferencia < 0
+                    ? `${-diferencia} sin polígono`
+                    : diferencia > 0
+                      ? `${diferencia} sin resultados`
+                      : `${NOMBRE_NIVEL[dignidad?.nivel_mapa ?? "CANTON"]} en el mapa`
+                }
+              />
+              <KpiCard
+                titulo="Votos válidos"
+                valor={numero(kpi?.votos_validos)}
+                nota="total del nivel"
+              />
+              <KpiCard
+                titulo="Participación"
+                valor={porcentaje(kpi?.participacion)}
+                nota="sufragantes / electores"
+              />
+              <KpiCard
+                titulo="Actas pendientes"
+                valor={numero(kpi?.actas_pendientes)}
+                nota={`${numero(kpi?.territorios_completos)} de ${numero(kpi?.territorios)} al 100%`}
+              />
+            </div>
+
+            {error ? (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {error}
+                <button
+                  onClick={() => setVersion((v) => v + 1)}
+                  className="mt-2 block text-xs font-semibold underline"
+                >
+                  Reintentar
+                </button>
+              </div>
+            ) : seleccion ? (
+              <DetalleTerritorio
+                detalle={detalle}
+                cargando={cargandoDetalle}
+                onVolver={volver}
+              />
+            ) : (
+              <>
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-[12px] font-medium">
+                  {(
+                    [
+                      ["leyenda", "Leyenda"],
+                      ["ranking", cod >= 23 ? "Candidatos" : "Organizaciones"],
+                      ["territorios", "Territorios"],
+                    ] as const
+                  ).map(([valor, etiqueta]) => (
+                    <button
+                      key={valor}
+                      onClick={() => setTab(valor)}
+                      className={`rounded-md px-2 py-1.5 transition ${
+                        tab === valor
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {etiqueta}
+                    </button>
+                  ))}
+                </div>
+
+                {tab === "leyenda" && (
+                  <Leyenda
+                    modo={modo}
+                    organizaciones={organizacionesPresentes}
+                    filtro={filtro}
+                    onFiltro={setFiltro}
+                    rango={rangoPorc}
+                  />
+                )}
+
+                {tab === "ranking" &&
+                  (cod >= 23 ? (
+                    <RankingCandidatos
+                      candidatos={candidatos}
+                      total={votosValidosNacional}
+                    />
+                  ) : (
+                    <Ranking organizaciones={orgs} />
+                  ))}
+
+                {tab === "territorios" && (
+                  <div className="flex flex-col gap-2">
+                    <input
+                      value={busqueda}
+                      onChange={(e) => setBusqueda(e.target.value)}
+                      placeholder="Buscar cantón, provincia o parroquia…"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-slate-900"
+                    />
+                    <ul className="divide-y divide-slate-100">
+                      {territoriosOrdenados.slice(0, 60).map((p) => (
+                        <li key={p.id}>
+                          <button
+                            onClick={() => alElegirDeLista(p.id)}
+                            className="flex w-full items-center gap-3 py-2 text-left hover:bg-slate-50"
+                          >
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ background: p.color ?? "#cbd5e1" }}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-medium text-slate-800">
+                                {p.nombre}
+                              </span>
+                              <span className="block truncate text-[11px] text-slate-500">
+                                {p.canton ? `${p.canton} · ` : ""}
+                                {p.organizacion_1 ?? "sin datos"}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-right">
+                              <span className="block text-[13px] font-semibold tabular-nums text-slate-900">
+                                {porcentaje(p.porc_1)}
+                              </span>
+                              <span className="block text-[10px] tabular-nums text-slate-400">
+                                {numero(p.votos_1)} votos
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {territoriosOrdenados.length === 0 && (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        Sin resultados para esa búsqueda.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </aside>
+
+        <main className="relative order-1 min-h-[46dvh] flex-1 md:order-2 md:min-h-0">
+          <Mapa
+            datos={datos}
+            modo={modo}
+            filtro={filtro}
+            seleccionado={seleccion}
+            enfocar={enfocar}
+            cargando={cargando}
+            rangoPorc={rangoPorc}
+            onSeleccion={alElegir}
+          />
+          <div className="pointer-events-none absolute left-3 top-3 z-[1000] max-w-[260px] rounded-lg bg-white/90 px-3 py-2 text-[11px] leading-snug text-slate-600 shadow-sm ring-1 ring-slate-200 backdrop-blur">
+            Haz clic en un territorio para ver el detalle. El color indica la{" "}
+            {modo === "partido" ? "organización ganadora" : "votación del primer candidato"}.
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function KpiCard({
+  titulo,
+  valor,
+  nota,
+}: {
+  titulo: string;
+  valor: string;
+  nota: string;
+}) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+        {titulo}
+      </div>
+      <div className="mt-0.5 text-[17px] font-semibold tabular-nums leading-tight text-slate-900">
+        {valor}
+      </div>
+      <div className="truncate text-[10px] text-slate-400">{nota}</div>
+    </div>
+  );
+}
+
+function Leyenda({
+  modo,
+  organizaciones,
+  filtro,
+  onFiltro,
+  rango,
+}: {
+  modo: "partido" | "intensidad";
+  organizaciones: Organizacion[];
+  filtro: string | null;
+  onFiltro: (valor: string | null) => void;
+  rango: { min: number; max: number };
+}) {
+  if (modo === "intensidad") {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-[11px] text-slate-500">
+          El CNE elige estos cargos por votación individual: se pinta el
+          porcentaje del candidato más votado en cada territorio.
+        </p>
+        <div className="mt-1 h-2.5 w-full rounded-full bg-gradient-to-r from-slate-200 to-blue-900" />
+        <div className="flex justify-between text-[10px] tabular-nums text-slate-500">
+          <span>{rango.min.toFixed(1)}%</span>
+          <span>{rango.max.toFixed(1)}%</span>
+        </div>
+        <p className="text-[10px] text-slate-400">
+          Escala ajustada al mínimo y máximo entre los territorios del mapa.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+          Organización ganadora
+        </span>
+        {filtro && (
+          <button
+            onClick={() => onFiltro(null)}
+            className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-white"
+          >
+            Quitar filtro
+          </button>
+        )}
+      </div>
+      <ul className="flex flex-col">
+        {organizaciones.slice(0, 30).map((o) => {
+          const activo = filtro === o.organizacion;
+          return (
+            <li key={o.organizacion}>
+              <button
+                onClick={() => onFiltro(activo ? null : o.organizacion)}
+                className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-slate-50 ${
+                  activo ? "bg-slate-100" : ""
+                }`}
+              >
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                  style={{ background: o.color ?? "#cbd5e1" }}
+                />
+                <span className="min-w-0 flex-1 truncate text-[12px] text-slate-700">
+                  {o.organizacion}
+                </span>
+                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600">
+                  {o.territorios_primero}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-[10px] text-slate-400">
+        El número indica cuántos territorios ganó.
+      </p>
+    </div>
+  );
+}
+
+function Ranking({ organizaciones }: { organizaciones: Organizacion[] }) {
+  const top = organizaciones.slice(0, 12);
+  const maximo = Math.max(1, ...top.map((o) => o.votos));
+
+  if (top.length === 0) {
+    return <p className="py-6 text-center text-xs text-slate-500">Sin datos.</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <p className="text-[11px] text-slate-500">
+        Votos por organización en el nivel que se pinta.
+      </p>
+      {top.map((o) => (
+        <div key={o.organizacion}>
+          <div className="mb-1 flex items-baseline gap-2">
+            <span
+              className="h-2 w-2 shrink-0 rounded-sm"
+              style={{ background: o.color ?? "#cbd5e1" }}
+            />
+            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">
+              {o.organizacion}
+            </span>
+            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-900">
+              {porcentaje(o.pct)}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full"
+              style={{
+                width: `${Math.max(1, (o.votos / maximo) * 100)}%`,
+                background: o.color ?? "#94a3b8",
+              }}
+            />
+          </div>
+          <div className="mt-0.5 text-[10px] tabular-nums text-slate-400">
+            {numero(o.votos)} votos · {o.territorios_primero} ganados ·{" "}
+            {o.territorios_top3} en el top 3
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RankingCandidatos({
+  candidatos,
+  total,
+}: {
+  candidatos: CandidatoNacional[];
+  total: number;
+}) {
+  const top = candidatos.slice(0, 15);
+  const maximo = Math.max(1, ...top.map((c) => c.votos));
+
+  if (top.length === 0) {
+    return <p className="py-6 text-center text-xs text-slate-500">Sin datos.</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <p className="text-[11px] text-slate-500">
+        Votos sumados en todos los cantones. En CPCCS se elige por votación
+        individual, no por lista.
+      </p>
+      {top.map((c, i) => (
+        <div key={`${c.candidato}-${c.organizacion}`}>
+          <div className="mb-1 flex items-baseline gap-2">
+            <span className="w-4 shrink-0 text-[10px] tabular-nums text-slate-400">
+              {i + 1}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700">
+              {c.candidato}
+            </span>
+            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-900">
+              {total > 0 ? `${((c.votos / total) * 100).toFixed(1)}%` : "—"}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-slate-700"
+              style={{ width: `${Math.max(1, (c.votos / maximo) * 100)}%` }}
+            />
+          </div>
+          <div className="mt-0.5 text-[10px] tabular-nums text-slate-400">
+            {numero(c.votos)} votos · en {c.territorios} cantones
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DetalleTerritorio({
+  detalle,
+  cargando,
+  onVolver,
+}: {
+  detalle: Detalle | null;
+  cargando: boolean;
+  onVolver: () => void;
+}) {
+  const t: PropiedadTerritorio | null = detalle?.territorio ?? null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-start gap-2">
+        <button
+          onClick={onVolver}
+          className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"
+          aria-label="Volver"
+        >
+          ←
+        </button>
+        <div className="min-w-0">
+          <h2 className="truncate text-[15px] font-semibold leading-tight text-slate-900">
+            {t?.nombre ?? "Territorio"}
+          </h2>
+          <p className="truncate text-[11px] text-slate-500">
+            {[t?.canton, t?.provincia].filter(Boolean).join(" · ") || "—"}
+          </p>
+        </div>
+      </div>
+
+      {cargando && <p className="text-xs text-slate-500">Cargando detalle…</p>}
+
+      {t && (
+        <>
+          <div className="rounded-xl border border-slate-200 p-3">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              Primer lugar
+            </div>
+            <div className="mt-0.5 text-[14px] font-semibold leading-tight text-slate-900">
+              {t.candidato_1 ?? "—"}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600">
+              <span
+                className="h-2 w-2 shrink-0 rounded-sm"
+                style={{ background: t.color ?? "#cbd5e1" }}
+              />
+              <span className="truncate">{t.organizacion_1 ?? "—"}</span>
+            </div>
+            <div className="mt-2 flex items-end justify-between">
+              <span className="text-2xl font-semibold tabular-nums leading-none text-slate-900">
+                {porcentaje(t.porc_1)}
+              </span>
+              <span className="text-[11px] tabular-nums text-slate-500">
+                {numero(t.votos_1)} votos
+              </span>
+            </div>
+            {t.porc_2 != null && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Ventaja: {numero(t.diferencia)} votos ({porcentaje(t.porc_1, 1)} vs{" "}
+                {porcentaje(t.porc_2, 1)})
+              </p>
+            )}
+          </div>
+
+          {detalle && detalle.candidatos.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                Votación
+              </div>
+              {detalle.candidatos.slice(0, 8).map((c: Candidato) => (
+                <div key={c.puesto}>
+                  <div className="flex items-baseline gap-2">
+                    <span className="w-4 shrink-0 text-[10px] tabular-nums text-slate-400">
+                      {c.puesto}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-slate-700">
+                      {c.candidato}
+                    </span>
+                    <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-900">
+                      {porcentaje(c.porcentaje)}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-2">
+                    <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-slate-700"
+                        style={{
+                          width: `${Math.max(1, (c.porcentaje / Math.max(t.porc_1 ?? 1, 0.01)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="w-16 shrink-0 text-right text-[10px] tabular-nums text-slate-400">
+                      {numero(c.votos)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <dl className="grid grid-cols-2 gap-2">
+            <Dato etiqueta="Participación" valor={porcentaje(t.participacion)} />
+            <Dato etiqueta="Votos válidos" valor={numero(t.votos_validos)} />
+            <Dato etiqueta="Sufragantes" valor={numero(t.sufragantes)} />
+            <Dato etiqueta="Electores" valor={numero(t.electores)} />
+            <Dato
+              etiqueta="Actas pendientes"
+              valor={`${numero(t.actas_pendientes)} / ${numero(t.actas_total)}`}
+            />
+            <Dato etiqueta="Opciones" valor={numero(t.n_opciones)} />
+          </dl>
+
+          <p className="text-[10px] text-slate-400">
+            Corte CNE: {fechaCorte(t.corte_cne)}
+          </p>
+        </>
+      )}
+
+      {!cargando && !t && (
+        <p className="text-xs text-slate-500">No hay detalle para este territorio.</p>
+      )}
+    </div>
+  );
+}
+
+function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+  return (
+    <div className="rounded-lg bg-slate-50 px-2.5 py-1.5">
+      <dt className="text-[10px] uppercase tracking-wide text-slate-500">{etiqueta}</dt>
+      <dd className="text-[12px] font-medium tabular-nums text-slate-800">{valor}</dd>
+    </div>
+  );
+}

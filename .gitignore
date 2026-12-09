@@ -1,0 +1,35 @@
+# Dependencias
+node_modules/
+.next/
+out/
+dist/
+build/
+
+# Variables de entorno (nunca a Git)
+.env
+.env.*
+!.env.example
+
+# Vercel
+.vercel/
+
+# Datos originales y respaldos: fuera de Git
+/capas/
+/respaldos/
+# Copias de trabajo en la raíz (están en capas/)
+/*.gpkg
+/*.csv
+
+# Documentos de trabajo y credenciales
+GUIA_GEOPORTAL*.md
+FICHA_PROYECTO.md
+CREDENCIALES*.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Sistema
+Thumbs.db
+.DS_Store
