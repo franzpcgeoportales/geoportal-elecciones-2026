@@ -22,6 +22,7 @@ build/
 
 # Documentos de trabajo y credenciales
 GUIA_GEOPORTAL*.md
+ARQUITECTURA.md
 FICHA_PROYECTO.md
 CREDENCIALES*.md
 
