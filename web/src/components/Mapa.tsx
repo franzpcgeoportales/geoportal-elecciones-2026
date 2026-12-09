@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import type * as Leaflet from "leaflet";
 
@@ -17,10 +17,21 @@ type Props = {
   onSeleccion: (props: Propiedades) => void;
 };
 
-const TESELAS =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-const ATRIBUCION =
-  'Teselas &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+type Base = "claro" | "satelite";
+
+const TESELAS: Record<Base, string> = {
+  claro:
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  satelite:
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+};
+
+const ATRIBUCION: Record<Base, string> = {
+  claro:
+    'Teselas &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+  satelite:
+    'Teselas &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+};
 
 function colorIntensidad(porcentaje: number, minimo: number, maximo: number) {
   const rango = Math.max(maximo - minimo, 0.01);
@@ -82,9 +93,11 @@ export default function Mapa({
   const mapa = useRef<Leaflet.Map | null>(null);
   const L = useRef<typeof Leaflet | null>(null);
   const capa = useRef<Leaflet.GeoJSON | null>(null);
+  const capaBase = useRef<Leaflet.TileLayer | null>(null);
   const capasPorId = useRef(new Map<string, Leaflet.Path>());
   const vistaPorNivel = useRef<string | null>(null);
   const manejador = useRef(onSeleccion);
+  const [base, setBase] = useState<Base>("claro");
   manejador.current = onSeleccion;
 
   useEffect(() => {
@@ -108,9 +121,9 @@ export default function Mapa({
 
       mod.control.zoom({ position: "bottomright" }).addTo(m);
       mod.control.scale({ position: "bottomright", imperial: false }).addTo(m);
-      mod
-        .tileLayer(TESELAS, {
-          attribution: ATRIBUCION,
+      capaBase.current = mod
+        .tileLayer(TESELAS.claro, {
+          attribution: ATRIBUCION.claro,
           maxZoom: 16,
           maxNativeZoom: 16,
         })
@@ -125,10 +138,27 @@ export default function Mapa({
       mapa.current?.remove();
       mapa.current = null;
       capa.current = null;
+      capaBase.current = null;
       capasPorId.current.clear();
       vistaPorNivel.current = null;
     };
   }, []);
+
+  // Cambio de mapa base: reemplaza las teselas sin recrear el mapa ni el
+  // coropleto. El satélite de Esri no necesita clave.
+  useEffect(() => {
+    const mod = L.current;
+    const m = mapa.current;
+    if (!mod || !m) return;
+    if (capaBase.current) m.removeLayer(capaBase.current);
+    capaBase.current = mod
+      .tileLayer(TESELAS[base], {
+        attribution: ATRIBUCION[base],
+        maxZoom: 16,
+        maxNativeZoom: 16,
+      })
+      .addTo(m);
+  }, [base]);
 
   // Dibujo del coropleto
   useEffect(() => {
@@ -153,7 +183,13 @@ export default function Mapa({
           : colorIntensidad(Number(p.porc_1 ?? 0), minimo, maximo);
       return {
         fillColor: relleno,
-        fillOpacity: atenuada ? 0.1 : sinDatos ? 0.55 : 0.87,
+        fillOpacity: atenuada
+          ? 0.1
+          : sinDatos
+            ? 0.35
+            : base === "satelite"
+              ? 0.6
+              : 0.87,
         color: p.id === seleccionado ? "#0f172a" : "#ffffff",
         weight: p.id === seleccionado ? 2.4 : 0.7,
         opacity: atenuada ? 0.35 : 1,
@@ -187,7 +223,7 @@ export default function Mapa({
       vistaPorNivel.current = nivel;
       m.setView([-1.4, -78.5], 6.75, { animate: false });
     }
-  }, [datos, modo, filtro, seleccionado, rangoPorc]);
+  }, [datos, modo, filtro, seleccionado, rangoPorc, base]);
 
   // Enfocar un territorio elegido en la lista
   useEffect(() => {
@@ -205,6 +241,23 @@ export default function Mapa({
   return (
     <div className="absolute inset-0">
       <div ref={contenedor} className="h-full w-full bg-slate-100" />
+      <div className="absolute right-3 top-3 z-1000 flex overflow-hidden rounded-lg bg-white/95 text-[11px] font-medium shadow-sm ring-1 ring-slate-200 backdrop-blur">
+        {(["claro", "satelite"] as const).map((valor) => (
+          <button
+            key={valor}
+            type="button"
+            onClick={() => setBase(valor)}
+            aria-pressed={base === valor}
+            className={`px-2.5 py-1.5 transition ${
+              base === valor
+                ? "bg-slate-900 text-white"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            {valor === "claro" ? "Claro" : "Satélite"}
+          </button>
+        ))}
+      </div>
       {cargando && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-1000 flex justify-center p-3">
           <div className="rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-medium text-white shadow-lg">
