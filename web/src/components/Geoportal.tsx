@@ -54,6 +54,8 @@ function capitalizar(texto: string) {
     .replace(/\bcpccs\b/g, "CPCCS");
 }
 
+type Tab = "leyenda" | "ranking" | "territorios" | "mas";
+
 export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   const [cod, setCod] = useState(18);
   const [version, setVersion] = useState(0);
@@ -63,7 +65,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   const [votosValidosNacional, setVotosValidosNacional] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"leyenda" | "ranking" | "territorios">("leyenda");
+  const [tab, setTab] = useState<Tab>("leyenda");
   const [filtro, setFiltro] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const [enfocar, setEnfocar] = useState<string | null>(null);
@@ -75,6 +77,10 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   const dignidad = dignidades.find((d) => d.cod_dignidad === cod);
   const kpi = kpis.find((k) => k.cod_dignidad === cod);
   const modo = cod >= 23 ? "intensidad" : "partido";
+  // El ranking de autoridades más votadas solo tiene sentido cuando el
+  // ganador es una persona (prefecto o alcalde); en concejales y juntas el
+  // primer lugar es una lista y en CPCCS se usa la pestaña Candidatos.
+  const tieneMasVotados = cod === 17 || cod === 18;
 
   // Cargar mapa y organizaciones de la dignidad elegida
   useEffect(() => {
@@ -198,6 +204,26 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
       .sort((a, b) => (b.votos_1 ?? 0) - (a.votos_1 ?? 0));
   }, [features, busqueda]);
 
+  const ganadores = useMemo(
+    () =>
+      (datos?.features ?? []).map(
+        (f) => f.properties as PropiedadTerritorio,
+      ),
+    [datos],
+  );
+
+  const pestanas: { valor: Tab; etiqueta: string }[] = [
+    { valor: "leyenda", etiqueta: "Leyenda" },
+    {
+      valor: "ranking",
+      etiqueta: cod >= 23 ? "Candidatos" : tieneMasVotados ? "Partidos" : "Organizaciones",
+    },
+    { valor: "territorios", etiqueta: "Territorios" },
+  ];
+  if (tieneMasVotados) {
+    pestanas.push({ valor: "mas", etiqueta: "Más votados" });
+  }
+
   const alElegir = (props: Record<string, unknown>) => {
     const id = String(props.id ?? "");
     if (!id) return;
@@ -259,6 +285,9 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                   setFiltro(null);
                   setBusqueda("");
                   setDetalle(null);
+                  if (nuevo !== 17 && nuevo !== 18 && tab === "mas") {
+                    setTab("leyenda");
+                  }
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 outline-none focus:border-slate-900"
               >
@@ -322,18 +351,16 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
               />
             ) : (
               <>
-                <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-[12px] font-medium">
-                  {(
-                    [
-                      ["leyenda", "Leyenda"],
-                      ["ranking", cod >= 23 ? "Candidatos" : "Organizaciones"],
-                      ["territorios", "Territorios"],
-                    ] as const
-                  ).map(([valor, etiqueta]) => (
+                <div
+                  className={`grid ${
+                    tieneMasVotados ? "grid-cols-4" : "grid-cols-3"
+                  } gap-1 rounded-lg bg-slate-100 p-1 text-[11px] font-medium`}
+                >
+                  {pestanas.map(({ valor, etiqueta }) => (
                     <button
                       key={valor}
                       onClick={() => setTab(valor)}
-                      className={`rounded-md px-2 py-1.5 transition ${
+                      className={`truncate rounded-md px-1 py-1.5 transition ${
                         tab === valor
                           ? "bg-white text-slate-900 shadow-sm"
                           : "text-slate-600 hover:text-slate-900"
@@ -363,6 +390,14 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                   ) : (
                     <Ranking organizaciones={orgs} />
                   ))}
+
+                {tab === "mas" && tieneMasVotados && (
+                  <MasVotados
+                    territorios={ganadores}
+                    nivel={dignidad?.nivel_mapa ?? "CANTON"}
+                    onElegir={alElegirDeLista}
+                  />
+                )}
 
                 {tab === "territorios" && (
                   <div className="flex flex-col gap-2">
@@ -581,6 +616,153 @@ function Ranking({ organizaciones }: { organizaciones: Organizacion[] }) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function MasVotados({
+  territorios,
+  nivel,
+  onElegir,
+}: {
+  territorios: PropiedadTerritorio[];
+  nivel: NivelMapa;
+  onElegir: (id: string) => void;
+}) {
+  const [criterio, setCriterio] = useState<"votos" | "porcentaje">("votos");
+
+  const lista = useMemo(
+    () =>
+      territorios
+        .filter((t) => t.candidato_1 && t.organizacion_1 && t.votos_1 != null)
+        .sort((a, b) =>
+          criterio === "votos"
+            ? (b.votos_1 ?? 0) - (a.votos_1 ?? 0)
+            : (b.porc_1 ?? 0) - (a.porc_1 ?? 0) ||
+              (b.votos_1 ?? 0) - (a.votos_1 ?? 0),
+        ),
+    [territorios, criterio],
+  );
+
+  if (lista.length === 0) {
+    return <p className="py-6 text-center text-xs text-slate-500">Sin datos.</p>;
+  }
+
+  const [primero, ...resto] = lista.slice(0, 16);
+  const porVotos = criterio === "votos";
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[11px] text-slate-500">
+        {nivel === "PROVINCIA"
+          ? "Prefectos electos ordenados por votos en su provincia."
+          : "Alcaldes electos ordenados por votos en su cantón."}
+      </p>
+
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-[11px] font-medium">
+        <button
+          onClick={() => setCriterio("votos")}
+          className={`rounded-md px-2 py-1.5 transition ${
+            porVotos
+              ? "bg-white text-slate-900 shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Más votos
+        </button>
+        <button
+          onClick={() => setCriterio("porcentaje")}
+          className={`rounded-md px-2 py-1.5 transition ${
+            !porVotos
+              ? "bg-white text-slate-900 shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Mayor %
+        </button>
+      </div>
+
+      <button
+        onClick={() => onElegir(primero.id)}
+        className="w-full rounded-xl border border-slate-300 bg-white p-3 text-left transition hover:bg-slate-50"
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+            {porVotos ? "El más votado" : "Mayor porcentaje"}
+          </span>
+          <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+            1.º
+          </span>
+        </div>
+        <div className="mt-1 text-[15px] font-semibold leading-tight text-slate-900">
+          {primero.candidato_1}
+        </div>
+        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600">
+          <span
+            className="h-2 w-2 shrink-0 rounded-sm"
+            style={{ background: primero.color ?? "#cbd5e1" }}
+          />
+          <span className="truncate">{primero.organizacion_1}</span>
+        </div>
+        <div className="mt-1 text-[10px] text-slate-500">
+          {primero.nombre}
+          {primero.provincia && primero.provincia !== primero.nombre
+            ? ` · ${primero.provincia}`
+            : ""}
+        </div>
+        <div className="mt-2 flex items-end justify-between">
+          <span className="text-2xl font-semibold leading-none tabular-nums text-slate-900">
+            {porVotos ? numero(primero.votos_1) : porcentaje(primero.porc_1)}
+          </span>
+          <span className="text-[11px] tabular-nums text-slate-500">
+            {porVotos
+              ? `${porcentaje(primero.porc_1)} del territorio`
+              : `${numero(primero.votos_1)} votos`}
+          </span>
+        </div>
+      </button>
+
+      <ul className="divide-y divide-slate-100">
+        {resto.map((t, i) => (
+          <li key={t.id}>
+            <button
+              onClick={() => onElegir(t.id)}
+              className="flex w-full items-center gap-2 py-2 text-left hover:bg-slate-50"
+            >
+              <span className="w-4 shrink-0 text-[10px] tabular-nums text-slate-400">
+                {i + 2}
+              </span>
+              <span
+                className="h-2 w-2 shrink-0 rounded-sm"
+                style={{ background: t.color ?? "#cbd5e1" }}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-medium text-slate-800">
+                  {t.candidato_1}
+                </span>
+                <span className="block truncate text-[10px] text-slate-500">
+                  {t.nombre} · {t.organizacion_1}
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block text-[12px] font-semibold tabular-nums text-slate-900">
+                  {porVotos ? numero(t.votos_1) : porcentaje(t.porc_1)}
+                </span>
+                <span className="block text-[10px] tabular-nums text-slate-400">
+                  {porVotos
+                    ? porcentaje(t.porc_1)
+                    : `${numero(t.votos_1)} votos`}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <p className="text-[10px] text-slate-400">
+        Los votos absolutos dependen del tamaño del padrón; el % mide la fuerza
+        dentro de su territorio.
+      </p>
     </div>
   );
 }
