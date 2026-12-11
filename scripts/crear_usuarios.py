@@ -43,30 +43,35 @@ USUARIOS_SISTEMA: list[dict] = [
         "nombre": "Administrador General",
         "dignidades": [17, 18, 19, 20, 21, 22, 23, 24, 25],
         "perfil": "Todas las dignidades (17–25)",
+        "es_admin": True,
     },
     {
         "usuario": "autoridades",
         "nombre": "Analista Prefectos y Alcaldes",
         "dignidades": [17, 18],
         "perfil": "Prefecto (17) y Alcalde (18)",
+        "es_admin": False,
     },
     {
         "usuario": "concejales",
         "nombre": "Analista Concejales",
         "dignidades": [19, 20, 21],
         "perfil": "Concejales urbanos, rurales y por circunscripción (19–21)",
+        "es_admin": False,
     },
     {
         "usuario": "parroquial",
         "nombre": "Analista Juntas Parroquiales",
         "dignidades": [22],
         "perfil": "Vocales de junta parroquial rural (22)",
+        "es_admin": False,
     },
     {
         "usuario": "cpccs",
         "nombre": "Analista CPCCS",
         "dignidades": [23, 24, 25],
         "perfil": "CPCCS Mujeres, Hombres y Pueblos/Exterior (23–25)",
+        "es_admin": False,
     },
 ]
 
@@ -169,16 +174,23 @@ def main() -> int:
                         cur.execute(
                             """
                             INSERT INTO public.usuarios
-                              (usuario, nombre, clave_hash, dignidades, origen, activo)
-                            VALUES (%s, %s, %s, %s::smallint[], 'sistema', true)
+                              (usuario, nombre, clave_hash, dignidades, origen, activo, es_admin)
+                            VALUES (%s, %s, %s, %s::smallint[], 'sistema', true, %s)
                             ON CONFLICT (usuario) DO UPDATE
                               SET nombre = EXCLUDED.nombre,
                                   clave_hash = EXCLUDED.clave_hash,
                                   dignidades = EXCLUDED.dignidades,
                                   origen = 'sistema',
-                                  activo = true
+                                  activo = true,
+                                  es_admin = EXCLUDED.es_admin
                             """,
-                            (usuario, item["nombre"], clave_hash, item["dignidades"]),
+                            (
+                                usuario,
+                                item["nombre"],
+                                clave_hash,
+                                item["dignidades"],
+                                item["es_admin"],
+                            ),
                         )
                     else:
                         cur.execute(
@@ -187,10 +199,16 @@ def main() -> int:
                                SET nombre = %s,
                                    dignidades = %s::smallint[],
                                    origen = 'sistema',
-                                   activo = true
+                                   activo = true,
+                                   es_admin = %s
                              WHERE usuario = %s
                             """,
-                            (item["nombre"], item["dignidades"], usuario),
+                            (
+                                item["nombre"],
+                                item["dignidades"],
+                                item["es_admin"],
+                                usuario,
+                            ),
                         )
 
                     resultados.append({**item, "clave": clave})

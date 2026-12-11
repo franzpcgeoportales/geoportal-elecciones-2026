@@ -79,6 +79,17 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
 | `/api/candidatos` | Ranking nacional de candidatos (CPCCS) |
 | `/api/validaciones` | Validaciones e impugnaciones de prefecto y alcalde |
 | `/api/telegram` | Avisos: webhook del bot (POST) y datos del enlace (GET con sesión) |
+| `/api/admin/*` | Panel de administración (`/admin`, solo `es_admin = true`): resumen, usuarios, validaciones, Telegram y bitácora |
+
+## Panel de administración (`/admin`)
+
+Las cuentas con `es_admin = true` (por defecto `admin`) disponen de un botón **Admin** en la cabecera que abre `/admin` con cinco módulos:
+
+- **Resumen:** KPIs de cuentas/sesiones, cobertura CNE, validaciones, Telegram y matriz de las 9 dignidades.
+- **Usuarios y permisos:** crear/editar cuentas, activar o suspender, asignar las 9 dignidades con plantillas rápidas, restablecer contraseñas, desbloquear cuentas, cerrar sesiones y eliminar usuarios (con autoprotección sobre la propia cuenta).
+- **Validaciones:** filtrar, editar, eliminar registros y exportar CSV.
+- **Telegram:** gestionar suscriptores y enviar comunicados institucionales.
+- **Capas y auditoría:** monitoreo de tablas PostGIS y bitácora persistente (`public.bitacora_admin`).
 
 ## Usuarios y permisos por dignidad
 

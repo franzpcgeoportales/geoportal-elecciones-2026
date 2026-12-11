@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { FeatureCollection, Geometry } from "geojson";
 import Mapa from "@/components/Mapa";
@@ -382,6 +383,28 @@ export default function Geoportal({ usuario, dignidades, kpis, huellaInicial }: 
           >
             @{usuario.usuario}
           </span>
+          {usuario.es_admin && (
+            <Link
+              href="/admin"
+              prefetch={false}
+              className="flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-slate-700"
+              title="Abrir panel de administración"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                className="h-3 w-3"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M10 1.5a.75.75 0 0 1 .33.076l6.25 3.125a.75.75 0 0 1 .42.674V9.5c0 4.24-2.8 7.57-6.77 8.95a.75.75 0 0 1-.46 0C5.8 17.07 3 13.74 3 9.5V5.375a.75.75 0 0 1 .42-.674l6.25-3.125A.75.75 0 0 1 10 1.5Z"
+                  clipRule="evenodd"
+                />
+              </svg>
+              <span>Admin</span>
+            </Link>
+          )}
           <button
             onClick={cerrarSesion}
             disabled={saliendo}

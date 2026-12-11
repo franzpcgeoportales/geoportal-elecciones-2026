@@ -110,4 +110,100 @@ export type UsuarioPublico = {
   nombre: string;
   dignidades: number[];
   origen: "sistema" | "registro";
+  es_admin: boolean;
+};
+
+export type UsuarioAdmin = {
+  id: number;
+  usuario: string;
+  nombre: string;
+  dignidades: number[];
+  origen: "sistema" | "registro";
+  activo: boolean;
+  es_admin: boolean;
+  sesiones_activas: number;
+  bloqueado: boolean;
+  creado_en: string;
+  actualizado_en: string;
+};
+
+export type ValidacionAdmin = Validacion & {
+  dignidad: string;
+  candidato_1: string | null;
+  organizacion_1: string | null;
+};
+
+export type SuscriptorTelegram = {
+  chat_id: string;
+  nombre: string;
+  usuario: string | null;
+  activo: boolean;
+  creado_en: string;
+  actualizado_en: string;
+};
+
+export type EntradaBitacora = {
+  id: number;
+  actor_usuario: string;
+  accion: string;
+  objetivo: string;
+  detalle: string;
+  creado_en: string;
+};
+
+export type CapaEstado = {
+  capa: string;
+  total: number;
+  publicados: number;
+  ocultos: number;
+  actualizado_en: string | null;
+};
+
+export type DignidadResumenAdmin = {
+  cod_dignidad: number;
+  dignidad: string;
+  nivel_mapa: NivelMapa;
+  territorios: number;
+  votos_validos: number;
+  participacion: number | null;
+  actas_pendientes: number;
+  actas_total: number;
+  territorios_completos: number;
+  usuarios_habilitados: number;
+  corte_cne: string | null;
+};
+
+export type ResumenAdmin = {
+  usuarios: {
+    total: number;
+    activos: number;
+    inactivos: number;
+    sistema: number;
+    registro: number;
+    admins: number;
+    sesiones_activas: number;
+    bloqueos_activos: number;
+  };
+  datos: {
+    territorios: number;
+    resultados: number;
+    organizaciones: number;
+    huella: string | null;
+    capas: CapaEstado[];
+  };
+  validaciones: {
+    total: number;
+    validadas: number;
+    impugnadas: number;
+    validables: number;
+  };
+  telegram: {
+    configurado: boolean;
+    usuario: string | null;
+    enlace: string | null;
+    activos: number;
+    inactivos: number;
+  };
+  dignidades: DignidadResumenAdmin[];
+  bitacora: EntradaBitacora[];
 };

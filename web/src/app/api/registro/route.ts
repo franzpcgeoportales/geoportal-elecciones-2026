@@ -108,6 +108,7 @@ export async function POST(request: NextRequest) {
           nombre: creado.nombre,
           dignidades: (creado.dignidades ?? [18]).map(Number).filter(Number.isInteger),
           origen: creado.origen,
+          es_admin: false,
         },
       },
       { status: 201, headers: HEADERS },

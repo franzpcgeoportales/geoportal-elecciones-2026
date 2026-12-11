@@ -68,8 +68,9 @@ export async function POST(request: NextRequest) {
       dignidades: (number | string)[] | null;
       origen: "sistema" | "registro";
       activo: boolean;
+      es_admin: boolean;
     }>(
-      `SELECT id, usuario, nombre, clave_hash, dignidades, origen, activo
+      `SELECT id, usuario, nombre, clave_hash, dignidades, origen, activo, es_admin
          FROM public.usuarios
         WHERE usuario = $1`,
       [usuario],
@@ -106,6 +107,7 @@ export async function POST(request: NextRequest) {
           nombre: fila.nombre,
           dignidades: (fila.dignidades ?? []).map(Number).filter(Number.isInteger),
           origen: fila.origen,
+          es_admin: Boolean(fila.es_admin),
         },
       },
       { headers: HEADERS },

@@ -14,6 +14,20 @@ const SCRYPT_KEYLEN = 64;
 const SALT_FICTICIO = Buffer.from("00112233445566778899aabbccddeeff", "hex");
 
 const HEADERS_PRIVADOS = { "Cache-Control": "private, no-store" };
+export const DIGNIDADES_VALIDAS = new Set([17, 18, 19, 20, 21, 22, 23, 24, 25]);
+
+/** Valida y ordena una lista de códigos de dignidad (17..25). */
+export function normalizarDignidades(entrada: unknown): number[] | null {
+  if (!Array.isArray(entrada)) return null;
+  const unicas = new Set<number>();
+  for (const item of entrada) {
+    const num = Number(item);
+    if (!Number.isInteger(num) || !DIGNIDADES_VALIDAS.has(num)) return null;
+    unicas.add(num);
+  }
+  if (unicas.size === 0) return null;
+  return Array.from(unicas).sort((a, b) => a - b);
+}
 
 /** Genera un hash `scrypt$16384$8$1$<salt_hex>$<hash_hex>` compatible con Python. */
 export function hashClave(clave: string): string {
@@ -105,8 +119,9 @@ export async function obtenerUsuarioSesion(): Promise<UsuarioPublico | null> {
     nombre: string;
     dignidades: (number | string)[] | null;
     origen: "sistema" | "registro";
+    es_admin: boolean;
   }>(
-    `SELECT u.usuario, u.nombre, u.dignidades, u.origen
+    `SELECT u.usuario, u.nombre, u.dignidades, u.origen, u.es_admin
        FROM public.sesiones s
        JOIN public.usuarios u ON u.id = s.usuario_id
       WHERE s.token_hash = $1
@@ -122,6 +137,7 @@ export async function obtenerUsuarioSesion(): Promise<UsuarioPublico | null> {
     nombre: fila.nombre,
     dignidades: (fila.dignidades ?? []).map(Number).filter(Number.isInteger),
     origen: fila.origen,
+    es_admin: Boolean(fila.es_admin),
   };
 }
 
@@ -139,6 +155,39 @@ export async function exigirSesion(): Promise<
     };
   }
   return { usuario };
+}
+
+/** Exige sesión válida de una cuenta administradora (`es_admin = true`). */
+export async function exigirAdmin(): Promise<
+  { usuario: UsuarioPublico } | { respuesta: Response }
+> {
+  const sesion = await exigirSesion();
+  if ("respuesta" in sesion) return sesion;
+
+  if (!sesion.usuario.es_admin) {
+    return {
+      respuesta: Response.json(
+        { error: "Acceso restringido a administradores." },
+        { status: 403, headers: HEADERS_PRIVADOS },
+      ),
+    };
+  }
+
+  return sesion;
+}
+
+/** Registra una acción administrativa en public.bitacora_admin. */
+export async function registrarBitacora(
+  actorUsuario: string,
+  accion: string,
+  objetivo: string,
+  detalle = "",
+): Promise<void> {
+  await consultar(
+    `INSERT INTO public.bitacora_admin (actor_usuario, accion, objetivo, detalle)
+     VALUES ($1, $2, $3, $4)`,
+    [actorUsuario.slice(0, 40), accion.slice(0, 64), objetivo.slice(0, 120), detalle.slice(0, 500)],
+  ).catch((error) => console.error("Bitácora admin:", error));
 }
 
 /** Exige sesión válida y permiso explícito sobre el código de dignidad solicitado. */
