@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
+import { notificarValidacion } from "@/lib/telegram";
 import type { EstadoValidacion, Validacion } from "@/lib/tipos";
 
 const DIGNIDADES_VALIDABLES = new Set([17, 18]);
@@ -148,6 +150,15 @@ export async function POST(request: NextRequest) {
           AND t.territorio_id = g.territorio_id`,
       [cod, territorioId, estado, observacion, responsable],
     );
+
+    // El aviso a Telegram no debe retrasar ni romper el guardado.
+    if (guardada) {
+      after(() =>
+        notificarValidacion(guardada).catch((error) =>
+          console.error("Aviso de Telegram:", error),
+        ),
+      );
+    }
 
     return Response.json(
       { validacion: guardada },

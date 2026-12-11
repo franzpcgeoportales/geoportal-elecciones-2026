@@ -13,6 +13,7 @@ import type {
   NivelMapa,
   Organizacion,
   PropiedadTerritorio,
+  TelegramInfo,
   Validacion,
 } from "@/lib/tipos";
 
@@ -76,6 +77,9 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [validaciones, setValidaciones] = useState<Validacion[]>([]);
+  const [telegramAbierto, setTelegramAbierto] = useState(false);
+  const [telegram, setTelegram] = useState<TelegramInfo | null>(null);
+  const [telegramCargando, setTelegramCargando] = useState(false);
   const huella = useRef(huellaInicial);
 
   const dignidad = dignidades.find((d) => d.cod_dignidad === cod);
@@ -299,6 +303,20 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     ]);
   };
 
+  const abrirTelegram = async () => {
+    setTelegramAbierto(true);
+    setTelegramCargando(true);
+    try {
+      const respuesta = await fetch("/api/telegram", { cache: "no-store" });
+      if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+      setTelegram((await respuesta.json()) as TelegramInfo);
+    } catch {
+      setTelegram(null);
+    } finally {
+      setTelegramCargando(false);
+    }
+  };
+
   return (
     <div className="flex h-dvh flex-col bg-[#f4f6f8]">
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 md:px-6">
@@ -315,7 +333,22 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 md:gap-3">
+          <button
+            onClick={abrirTelegram}
+            className="flex items-center gap-1.5 rounded-full border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-sky-500 hover:text-sky-700"
+            title="Recibir avisos por Telegram"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-3.5 w-3.5"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M21.9 4.3 18.6 20c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-4.9 9-8.2c.4-.3-.1-.5-.6-.2L6.1 12.1l-4.7-1.5c-1-.3-1-1 .2-1.5l18.4-7.1c.9-.3 1.6.2 1.9 2.3Z" />
+            </svg>
+            <span className="hidden sm:inline">Avisos</span>
+          </button>
           <span className="hidden text-[12px] tabular-nums text-slate-600 md:inline">
             Corte: {fechaCorte(kpi?.corte_cne)}
           </span>
@@ -591,6 +624,15 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
           validacion={validacionModal}
           onCerrar={() => setValidacionAbierta(null)}
           onGuardada={alGuardarValidacion}
+        />
+      )}
+
+      {telegramAbierto && (
+        <ModalTelegram
+          info={telegram}
+          cargando={telegramCargando}
+          onCerrar={() => setTelegramAbierto(false)}
+          onRecargar={abrirTelegram}
         />
       )}
     </div>
@@ -1092,6 +1134,179 @@ function DetalleTerritorio({
       {!cargando && !t && (
         <p className="text-xs text-slate-500">No hay detalle para este territorio.</p>
       )}
+    </div>
+  );
+}
+
+function ModalTelegram({
+  info,
+  cargando,
+  onCerrar,
+  onRecargar,
+}: {
+  info: TelegramInfo | null;
+  cargando: boolean;
+  onCerrar: () => void;
+  onRecargar: () => void;
+}) {
+  const [copiado, setCopiado] = useState(false);
+
+  useEffect(() => {
+    const overflowPrevio = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const alTeclear = (evento: KeyboardEvent) => {
+      if (evento.key === "Escape") onCerrar();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => {
+      document.body.style.overflow = overflowPrevio;
+      window.removeEventListener("keydown", alTeclear);
+    };
+  }, [onCerrar]);
+
+  const copiar = async () => {
+    if (!info?.enlace) return;
+    try {
+      await navigator.clipboard.writeText(info.enlace);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2200);
+    } catch {
+      setCopiado(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[2000] flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="titulo-telegram"
+      onClick={onCerrar}
+    >
+      <div
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl"
+        onClick={(evento) => evento.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sky-50 text-sky-600">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+                <path d="M21.9 4.3 18.6 20c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-4.9 9-8.2c.4-.3-.1-.5-.6-.2L6.1 12.1l-4.7-1.5c-1-.3-1-1 .2-1.5l18.4-7.1c.9-.3 1.6.2 1.9 2.3Z" />
+              </svg>
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="titulo-telegram"
+                className="truncate text-[16px] font-semibold leading-tight text-slate-900"
+              >
+                Avisos por Telegram
+              </h2>
+              <p className="truncate text-[11px] text-slate-500">
+                Validaciones e impugnaciones en el celular
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onCerrar}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-slate-300 text-[16px] leading-none text-slate-600 hover:bg-slate-50"
+            aria-label="Cerrar"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="mt-4">
+          {cargando && (
+            <p className="rounded-lg bg-slate-50 p-3 text-[12px] text-slate-500">
+              Consultando el bot…
+            </p>
+          )}
+
+          {!cargando && !info?.configurado && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[12px] leading-relaxed text-amber-800">
+              El bot de Telegram todavía no está configurado en el servidor.
+              {info?.usuario ? "" : " Falta el token o el nombre del bot."}
+            </div>
+          )}
+
+          {!cargando && info?.configurado && info.enlace && (
+            <>
+              <p className="text-[12px] leading-relaxed text-slate-600">
+                Abre el bot y pulsa <b>Iniciar</b>. A partir de ahí recibirás un
+                mensaje cada vez que alguien registre una validación o una
+                impugnación de <b>prefecto</b> o <b>alcalde</b>.
+              </p>
+
+              <a
+                href={info.enlace}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2.5 text-[13px] font-semibold text-white transition hover:bg-sky-700"
+              >
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
+                  <path d="M21.9 4.3 18.6 20c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-4.9 9-8.2c.4-.3-.1-.5-.6-.2L6.1 12.1l-4.7-1.5c-1-.3-1-1 .2-1.5l18.4-7.1c.9-.3 1.6.2 1.9 2.3Z" />
+                </svg>
+                Abrir @{info.usuario}
+              </a>
+
+              <div className="mt-3">
+                <div className="mb-1 flex items-baseline justify-between">
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                    Enlace para compartir
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    {info.suscriptores} suscrito{info.suscriptores === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    readOnly
+                    value={info.enlace}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="min-w-0 flex-1 rounded-md border border-slate-300 bg-slate-50 px-2 py-1.5 text-[11px] text-slate-700 outline-none"
+                  />
+                  <button
+                    onClick={copiar}
+                    className="shrink-0 rounded-md border border-slate-300 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    {copiado ? "¡Copiado!" : "Copiar"}
+                  </button>
+                </div>
+              </div>
+
+              <ol className="mt-3 space-y-1.5 rounded-lg bg-slate-50 p-3 text-[11px] leading-snug text-slate-600">
+                <li>
+                  <b>1.</b> Comparte el enlace con quienes deban enterarse.
+                </li>
+                <li>
+                  <b>2.</b> Al abrirlo, Telegram muestra el botón <b>Iniciar</b>.
+                </li>
+                <li>
+                  <b>3.</b> Con eso queda guardado su chat y empieza a recibir los
+                  avisos.
+                </li>
+              </ol>
+
+              <p className="mt-2 text-[10px] text-slate-400">
+                En el bot: /estado muestra cuántos están suscritos y /stop deja de
+                recibir avisos.
+              </p>
+            </>
+          )}
+
+          {!cargando && !info && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[12px] text-slate-600">
+              No se pudo consultar el bot.
+              <button
+                onClick={onRecargar}
+                className="ml-1 font-medium text-sky-700 underline"
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

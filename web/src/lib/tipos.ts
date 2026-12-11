@@ -85,6 +85,13 @@ export type CandidatoNacional = {
 
 export type EstadoValidacion = "VALIDADO" | "IMPUGNADO";
 
+export type TelegramInfo = {
+  configurado: boolean;
+  usuario: string | null;
+  enlace: string | null;
+  suscriptores: number;
+};
+
 export type Validacion = {
   cod_dignidad: number;
   territorio_id: string;

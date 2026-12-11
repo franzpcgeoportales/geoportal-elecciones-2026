@@ -73,6 +73,7 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
 | `/api/organizaciones` | Ranking de partidos o movimientos |
 | `/api/candidatos` | Ranking nacional de candidatos (CPCCS) |
 | `/api/validaciones` | Validaciones e impugnaciones de prefecto y alcalde (lectura y escritura pública) |
+| `/api/telegram` | Avisos: webhook del bot y datos del enlace de invitación |
 
 ## Validaciones e impugnaciones
 
@@ -94,6 +95,41 @@ validadas, impugnadas y sin revisar.
 - La tabla `public.validaciones` no permite escritura directa a `anon` ni
   `authenticated`; el sitio escribe con la conexión del servidor.
 
+## Avisos por Telegram
+
+Cada vez que se guarda una validación o impugnación, el servidor manda un
+mensaje a los chats suscritos al bot. En la cabecera del sitio, el botón
+**Avisos** abre el enlace para compartir y muestra cuántos están suscritos.
+
+Flujo:
+
+1. Quien quiera recibir avisos abre `https://t.me/<bot>?start=elecciones2026`.
+2. Pulsa **Iniciar**. El webhook (`POST /api/telegram`) guarda su `chat_id` en
+   `public.telegram_suscriptores`.
+3. Desde ese momento recibe el aviso de cada validación o impugnación.
+
+Comandos del bot: `/start` (suscribirse), `/stop` (dejar de recibir) y
+`/estado` (cuántos están suscritos).
+
+Variables de servidor (nunca con `NEXT_PUBLIC_`):
+
+```
+TELEGRAM_BOT_TOKEN=<token de @BotFather>
+TELEGRAM_BOT_USUARIO=<usuario del bot, sin @>
+TELEGRAM_WEBHOOK_SECRET=<cadena larga aleatoria>
+```
+
+Configurar el webhook y probar el envío:
+
+```bash
+python scripts/telegram_configurar.py            # apunta a producción
+python scripts/telegram_configurar.py --info
+python scripts/telegram_configurar.py --probar <chat_id>
+```
+
+El script lee los valores de `web/.env.local`. Telegram solo puede llamar a una
+URL pública: en local el webhook no recibe mensajes, pero `--probar` sí envía.
+
 ## Desplegar en Vercel
 
 El sitio está publicado en <https://geoportal-elecciones-2026.vercel.app>.
@@ -114,6 +150,9 @@ Si se importa el repositorio en un proyecto nuevo de Vercel:
 
    ```
    DATABASE_URL = <cadena del pooler de Supabase, puerto 6543>
+   TELEGRAM_BOT_TOKEN = <token de @BotFather>
+   TELEGRAM_BOT_USUARIO = <usuario del bot, sin @>
+   TELEGRAM_WEBHOOK_SECRET = <cadena larga aleatoria>
    ```
 
 4. Desplegar. El comando de build es el estándar (`npm run build`).
