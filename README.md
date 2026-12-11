@@ -3,6 +3,8 @@
 Dashboard interactivo de los resultados preliminares de las **elecciones
 seccionales y CPCCS 2026 del Ecuador** (corte CNE del 1 de diciembre de 2026).
 
+**Sitio publicado:** <https://geoportal-elecciones-2026.vercel.app>
+
 Muestra un mapa coroplético por dignidad, el detalle de cada territorio, el
 ranking de organizaciones políticas y los candidatos más votados.
 
@@ -73,6 +75,17 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
 
 ## Desplegar en Vercel
 
+El sitio está publicado en <https://geoportal-elecciones-2026.vercel.app>.
+
+Para volver a desplegar por CLI desde una copia local:
+
+```bash
+cd web
+npx vercel@latest deploy --prod --yes
+```
+
+Si se importa el repositorio en un proyecto nuevo de Vercel:
+
 1. Importar este repositorio en Vercel.
 2. Configurar **Root Directory** = `web/`.
 3. En *Environment Variables* definir, para **Production**, **Preview** y
@@ -83,6 +96,10 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
    ```
 
 4. Desplegar. El comando de build es el estándar (`npm run build`).
+
+El despliegue actual se hizo por CLI desde `web/`, por eso su *Root Directory*
+es `.`. Si se conecta el repositorio para publicar en cada push, hay que
+cambiarlo a `web/`.
 
 Antes del primer despliegue hay que haber aplicado las migraciones y cargado
 los datos en la base. El plan gratuito de Supabase pausa el proyecto tras
