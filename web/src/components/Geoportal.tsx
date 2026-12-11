@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { FeatureCollection, Geometry } from "geojson";
 import Mapa from "@/components/Mapa";
 import type {
@@ -8,10 +8,12 @@ import type {
   CandidatoNacional,
   Detalle,
   Dignidad,
+  EstadoValidacion,
   Kpi,
   NivelMapa,
   Organizacion,
   PropiedadTerritorio,
+  Validacion,
 } from "@/lib/tipos";
 
 type Props = {
@@ -72,6 +74,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  const [validaciones, setValidaciones] = useState<Validacion[]>([]);
   const huella = useRef(huellaInicial);
 
   const dignidad = dignidades.find((d) => d.cod_dignidad === cod);
@@ -81,6 +84,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   // ganador es una persona (prefecto o alcalde); en concejales y juntas el
   // primer lugar es una lista y en CPCCS se usa la pestaña Candidatos.
   const tieneMasVotados = cod === 17 || cod === 18;
+  const validable = tieneMasVotados;
 
   // Cargar mapa y organizaciones de la dignidad elegida
   useEffect(() => {
@@ -147,6 +151,23 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     };
   }, [seleccion, cod]);
 
+  // Validaciones e impugnaciones (solo prefecto y alcalde)
+  useEffect(() => {
+    if (cod !== 17 && cod !== 18) return;
+    let vivo = true;
+    fetch(`/api/validaciones?dignidad=${cod}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { validaciones: [] }))
+      .then((d: { validaciones?: Validacion[] }) => {
+        if (vivo) setValidaciones(d.validaciones ?? []);
+      })
+      .catch(() => {
+        if (vivo) setValidaciones([]);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [cod]);
+
   // Huella: si QGIS edita la base, se recargan los datos solos
   useEffect(() => {
     if (!huellaInicial) return;
@@ -212,6 +233,22 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     [datos],
   );
 
+  const validacionPorTerritorio = useMemo(
+    () => new Map(validaciones.map((v) => [v.territorio_id, v])),
+    [validaciones],
+  );
+
+  const resumenValidacion = useMemo(() => {
+    const validadas = validaciones.filter((v) => v.estado === "VALIDADO").length;
+    const impugnadas = validaciones.filter((v) => v.estado === "IMPUGNADO").length;
+    const total = kpi?.territorios ?? 0;
+    return {
+      validadas,
+      impugnadas,
+      sinRevisar: Math.max(0, total - validadas - impugnadas),
+    };
+  }, [validaciones, kpi?.territorios]);
+
   const pestanas: { valor: Tab; etiqueta: string }[] = [
     { valor: "leyenda", etiqueta: "Leyenda" },
     {
@@ -240,6 +277,13 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     setSeleccion(null);
     setEnfocar(null);
     setDetalle(null);
+  };
+
+  const alGuardarValidacion = (v: Validacion) => {
+    setValidaciones((prev) => [
+      ...prev.filter((x) => x.territorio_id !== v.territorio_id),
+      v,
+    ]);
   };
 
   return (
@@ -285,6 +329,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                   setFiltro(null);
                   setBusqueda("");
                   setDetalle(null);
+                  setValidaciones([]);
                   if (nuevo !== 17 && nuevo !== 18 && tab === "mas") {
                     setTab("leyenda");
                   }
@@ -333,6 +378,48 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
               />
             </div>
 
+            {validable && !seleccion && (
+              <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+                    Validación de resultados
+                  </span>
+                  <span className="shrink-0 text-[10px] tabular-nums text-slate-400">
+                    {numero(validaciones.length)} registradas
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1 text-center">
+                  <div>
+                    <div className="text-[15px] font-semibold tabular-nums leading-none text-emerald-700">
+                      {numero(resumenValidacion.validadas)}
+                    </div>
+                    <div className="text-[9px] uppercase tracking-wide text-slate-400">
+                      Validadas
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[15px] font-semibold tabular-nums leading-none text-rose-700">
+                      {numero(resumenValidacion.impugnadas)}
+                    </div>
+                    <div className="text-[9px] uppercase tracking-wide text-slate-400">
+                      Impugnadas
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[15px] font-semibold tabular-nums leading-none text-slate-700">
+                      {numero(resumenValidacion.sinRevisar)}
+                    </div>
+                    <div className="text-[9px] uppercase tracking-wide text-slate-400">
+                      Sin revisar
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-1 text-[10px] text-slate-400">
+                  Abre un territorio para registrar o corregir su validación.
+                </p>
+              </div>
+            )}
+
             {error ? (
               <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                 {error}
@@ -345,9 +432,13 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
               </div>
             ) : seleccion ? (
               <DetalleTerritorio
+                key={seleccion}
                 detalle={detalle}
                 cargando={cargandoDetalle}
                 onVolver={volver}
+                codDignidad={cod}
+                validacion={validacionPorTerritorio.get(seleccion) ?? null}
+                onValidacionGuardada={alGuardarValidacion}
               />
             ) : (
               <>
@@ -396,6 +487,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                     territorios={ganadores}
                     nivel={dignidad?.nivel_mapa ?? "CANTON"}
                     onElegir={alElegirDeLista}
+                    validaciones={validacionPorTerritorio}
                   />
                 )}
 
@@ -408,36 +500,44 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-slate-900"
                     />
                     <ul className="divide-y divide-slate-100">
-                      {territoriosOrdenados.slice(0, 60).map((p) => (
-                        <li key={p.id}>
-                          <button
-                            onClick={() => alElegirDeLista(p.id)}
-                            className="flex w-full items-center gap-3 py-2 text-left hover:bg-slate-50"
-                          >
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                              style={{ background: p.color ?? "#cbd5e1" }}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] font-medium text-slate-800">
-                                {p.nombre}
+                      {territoriosOrdenados.slice(0, 60).map((p) => {
+                        const v = validacionPorTerritorio.get(p.id);
+                        return (
+                          <li key={p.id}>
+                            <button
+                              onClick={() => alElegirDeLista(p.id)}
+                              className="flex w-full items-center gap-3 py-2 text-left hover:bg-slate-50"
+                            >
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ background: p.color ?? "#cbd5e1" }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-medium text-slate-800">
+                                  {p.nombre}
+                                </span>
+                                <span className="block truncate text-[11px] text-slate-500">
+                                  {p.canton ? `${p.canton} · ` : ""}
+                                  {p.organizacion_1 ?? "sin datos"}
+                                </span>
+                                {v && (
+                                  <span className="mt-0.5 block">
+                                    <InsigniaValidacion estado={v.estado} />
+                                  </span>
+                                )}
                               </span>
-                              <span className="block truncate text-[11px] text-slate-500">
-                                {p.canton ? `${p.canton} · ` : ""}
-                                {p.organizacion_1 ?? "sin datos"}
+                              <span className="shrink-0 text-right">
+                                <span className="block text-[13px] font-semibold tabular-nums text-slate-900">
+                                  {porcentaje(p.porc_1)}
+                                </span>
+                                <span className="block text-[10px] tabular-nums text-slate-400">
+                                  {numero(p.votos_1)} votos
+                                </span>
                               </span>
-                            </span>
-                            <span className="shrink-0 text-right">
-                              <span className="block text-[13px] font-semibold tabular-nums text-slate-900">
-                                {porcentaje(p.porc_1)}
-                              </span>
-                              <span className="block text-[10px] tabular-nums text-slate-400">
-                                {numero(p.votos_1)} votos
-                              </span>
-                            </span>
-                          </button>
-                        </li>
-                      ))}
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                     {territoriosOrdenados.length === 0 && (
                       <p className="py-6 text-center text-xs text-slate-500">
@@ -624,10 +724,12 @@ function MasVotados({
   territorios,
   nivel,
   onElegir,
+  validaciones,
 }: {
   territorios: PropiedadTerritorio[];
   nivel: NivelMapa;
   onElegir: (id: string) => void;
+  validaciones: Map<string, Validacion>;
 }) {
   const [criterio, setCriterio] = useState<"votos" | "porcentaje">("votos");
 
@@ -710,6 +812,11 @@ function MasVotados({
             ? ` · ${primero.provincia}`
             : ""}
         </div>
+        {validaciones.get(primero.id) && (
+          <div className="mt-1">
+            <InsigniaValidacion estado={validaciones.get(primero.id)!.estado} />
+          </div>
+        )}
         <div className="mt-2 flex items-end justify-between">
           <span className="text-2xl font-semibold leading-none tabular-nums text-slate-900">
             {porVotos ? numero(primero.votos_1) : porcentaje(primero.porc_1)}
@@ -723,40 +830,48 @@ function MasVotados({
       </button>
 
       <ul className="divide-y divide-slate-100">
-        {resto.map((t, i) => (
-          <li key={t.id}>
-            <button
-              onClick={() => onElegir(t.id)}
-              className="flex w-full items-center gap-2 py-2 text-left hover:bg-slate-50"
-            >
-              <span className="w-4 shrink-0 text-[10px] tabular-nums text-slate-400">
-                {i + 2}
-              </span>
-              <span
-                className="h-2 w-2 shrink-0 rounded-sm"
-                style={{ background: t.color ?? "#cbd5e1" }}
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12px] font-medium text-slate-800">
-                  {t.candidato_1}
+        {resto.map((t, i) => {
+          const v = validaciones.get(t.id);
+          return (
+            <li key={t.id}>
+              <button
+                onClick={() => onElegir(t.id)}
+                className="flex w-full items-center gap-2 py-2 text-left hover:bg-slate-50"
+              >
+                <span className="w-4 shrink-0 text-[10px] tabular-nums text-slate-400">
+                  {i + 2}
                 </span>
-                <span className="block truncate text-[10px] text-slate-500">
-                  {t.nombre} · {t.organizacion_1}
+                <span
+                  className="h-2 w-2 shrink-0 rounded-sm"
+                  style={{ background: t.color ?? "#cbd5e1" }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-medium text-slate-800">
+                    {t.candidato_1}
+                  </span>
+                  <span className="block truncate text-[10px] text-slate-500">
+                    {t.nombre} · {t.organizacion_1}
+                  </span>
+                  {v && (
+                    <span className="mt-0.5 block">
+                      <InsigniaValidacion estado={v.estado} />
+                    </span>
+                  )}
                 </span>
-              </span>
-              <span className="shrink-0 text-right">
-                <span className="block text-[12px] font-semibold tabular-nums text-slate-900">
-                  {porVotos ? numero(t.votos_1) : porcentaje(t.porc_1)}
+                <span className="shrink-0 text-right">
+                  <span className="block text-[12px] font-semibold tabular-nums text-slate-900">
+                    {porVotos ? numero(t.votos_1) : porcentaje(t.porc_1)}
+                  </span>
+                  <span className="block text-[10px] tabular-nums text-slate-400">
+                    {porVotos
+                      ? porcentaje(t.porc_1)
+                      : `${numero(t.votos_1)} votos`}
+                  </span>
                 </span>
-                <span className="block text-[10px] tabular-nums text-slate-400">
-                  {porVotos
-                    ? porcentaje(t.porc_1)
-                    : `${numero(t.votos_1)} votos`}
-                </span>
-              </span>
-            </button>
-          </li>
-        ))}
+              </button>
+            </li>
+          );
+        })}
       </ul>
 
       <p className="text-[10px] text-slate-400">
@@ -819,10 +934,16 @@ function DetalleTerritorio({
   detalle,
   cargando,
   onVolver,
+  codDignidad,
+  validacion,
+  onValidacionGuardada,
 }: {
   detalle: Detalle | null;
   cargando: boolean;
   onVolver: () => void;
+  codDignidad: number;
+  validacion: Validacion | null;
+  onValidacionGuardada: (v: Validacion) => void;
 }) {
   const t: PropiedadTerritorio | null = detalle?.territorio ?? null;
 
@@ -879,6 +1000,15 @@ function DetalleTerritorio({
               </p>
             )}
           </div>
+
+          {codDignidad === 17 || codDignidad === 18 ? (
+            <ValidacionTerritorio
+              codDignidad={codDignidad}
+              territorioId={t.id}
+              validacion={validacion}
+              onGuardada={onValidacionGuardada}
+            />
+          ) : null}
 
           {detalle && detalle.candidatos.length > 0 && (
             <div className="flex flex-col gap-2">
@@ -938,6 +1068,221 @@ function DetalleTerritorio({
         <p className="text-xs text-slate-500">No hay detalle para este territorio.</p>
       )}
     </div>
+  );
+}
+
+function ValidacionTerritorio({
+  codDignidad,
+  territorioId,
+  validacion,
+  onGuardada,
+}: {
+  codDignidad: number;
+  territorioId: string;
+  validacion: Validacion | null;
+  onGuardada: (v: Validacion) => void;
+}) {
+  const [abierto, setAbierto] = useState(!validacion);
+  const [estado, setEstado] = useState<EstadoValidacion>(
+    validacion?.estado ?? "VALIDADO",
+  );
+  const [observacion, setObservacion] = useState(validacion?.observacion ?? "");
+  const [responsable, setResponsable] = useState(validacion?.responsable ?? "");
+  const [clave, setClave] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [guardado, setGuardado] = useState(false);
+
+  const enviar = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    setGuardando(true);
+    setError(null);
+    setGuardado(false);
+
+    try {
+      const respuesta = await fetch("/api/validaciones", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-clave-edicion": clave,
+        },
+        body: JSON.stringify({
+          dignidad: codDignidad,
+          territorioId,
+          estado,
+          observacion,
+          responsable,
+        }),
+      });
+      const datos = (await respuesta.json().catch(() => ({}))) as {
+        validacion?: Validacion;
+        error?: string;
+      };
+      if (!respuesta.ok || !datos.validacion) {
+        throw new Error(datos.error ?? "No se pudo guardar la validación.");
+      }
+      onGuardada(datos.validacion);
+      setClave("");
+      setGuardado(true);
+      setAbierto(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-200 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+          Validación del resultado
+        </span>
+        {validacion && <InsigniaValidacion estado={validacion.estado} />}
+      </div>
+
+      {validacion ? (
+        <div className="mt-1.5">
+          <p className="whitespace-pre-wrap text-[11px] leading-snug text-slate-600">
+            {validacion.observacion || "Sin observaciones."}
+          </p>
+          <p className="mt-1 text-[10px] text-slate-400">
+            {validacion.responsable} · {fechaCorte(validacion.actualizado_en)}
+          </p>
+        </div>
+      ) : (
+        <p className="mt-1 text-[11px] text-slate-500">
+          Sin revisión registrada.
+        </p>
+      )}
+
+      {guardado && (
+        <p className="mt-1.5 text-[10px] font-medium text-emerald-700">
+          Validación guardada.
+        </p>
+      )}
+
+      {!abierto ? (
+        <button
+          onClick={() => {
+            setAbierto(true);
+            setGuardado(false);
+          }}
+          className="mt-2 w-full rounded-md border border-slate-300 px-2 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+        >
+          {validacion ? "Editar validación" : "Registrar validación"}
+        </button>
+      ) : (
+        <form onSubmit={enviar} autoComplete="off" className="mt-2 flex flex-col gap-2">
+          <label className="block">
+            <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              Estado
+            </span>
+            <select
+              value={estado}
+              onChange={(e) => setEstado(e.target.value as EstadoValidacion)}
+              className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[12px] text-slate-800 outline-none focus:border-slate-900"
+            >
+              <option value="VALIDADO">Validado</option>
+              <option value="IMPUGNADO">Impugnado</option>
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              Observación
+            </span>
+            <textarea
+              value={observacion}
+              onChange={(e) => setObservacion(e.target.value)}
+              rows={3}
+              maxLength={1000}
+              required={estado === "IMPUGNADO"}
+              minLength={estado === "IMPUGNADO" ? 5 : undefined}
+              placeholder={
+                estado === "IMPUGNADO"
+                  ? "Motivo de la impugnación…"
+                  : "Detalle de la revisión (opcional)…"
+              }
+              className="mt-0.5 w-full resize-y rounded-md border border-slate-300 px-2 py-1.5 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-900"
+            />
+          </label>
+
+          <label className="block">
+            <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              Responsable
+            </span>
+            <input
+              value={responsable}
+              onChange={(e) => setResponsable(e.target.value)}
+              required
+              maxLength={120}
+              placeholder="Nombre de quien registra"
+              className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-900"
+            />
+          </label>
+
+          <label className="block">
+            <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              Clave de edición
+            </span>
+            <input
+              type="password"
+              value={clave}
+              onChange={(e) => setClave(e.target.value)}
+              required
+              autoComplete="off"
+              placeholder="Clave del servidor"
+              className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-900"
+            />
+          </label>
+
+          {error && (
+            <p className="rounded-md bg-red-50 px-2 py-1.5 text-[10px] text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={guardando}
+              className="flex-1 rounded-md bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-700 disabled:opacity-60"
+            >
+              {guardando ? "Guardando…" : "Guardar validación"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAbierto(false);
+                setError(null);
+              }}
+              className="rounded-md border border-slate-300 px-2 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function InsigniaValidacion({ estado }: { estado: EstadoValidacion }) {
+  const validado = estado === "VALIDADO";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ring-1 ${
+        validado
+          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+          : "bg-rose-50 text-rose-700 ring-rose-200"
+      }`}
+    >
+      <span
+        className={`h-1 w-1 rounded-full ${validado ? "bg-emerald-500" : "bg-rose-500"}`}
+      />
+      {validado ? "Validado" : "Impugnado"}
+    </span>
   );
 }
 

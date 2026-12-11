@@ -82,3 +82,18 @@ export type CandidatoNacional = {
   territorios: number;
   puesto_medio: number;
 };
+
+export type EstadoValidacion = "VALIDADO" | "IMPUGNADO";
+
+export type Validacion = {
+  cod_dignidad: number;
+  territorio_id: string;
+  territorio: string;
+  provincia: string | null;
+  canton: string | null;
+  estado: EstadoValidacion;
+  observacion: string;
+  responsable: string;
+  creado_en: string;
+  actualizado_en: string;
+};
