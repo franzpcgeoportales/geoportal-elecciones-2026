@@ -108,8 +108,14 @@ Flujo:
    `public.telegram_suscriptores`.
 3. Desde ese momento recibe el aviso de cada validación o impugnación.
 
-Comandos del bot: `/start` (suscribirse), `/stop` (dejar de recibir) y
-`/estado` (cuántos están suscritos).
+Comandos del bot: `/start` (suscribirse), `/resultados` (resultados de
+prefecto por provincia), `/stop` (dejar de recibir) y `/estado` (cuántos están
+suscritos).
+
+Al pulsar **Iniciar** o `/resultados`, el bot muestra un botón por provincia.
+Al elegir una se ven los tres primeros candidatos con votos y porcentaje, la
+participación y el estado de las actas; los botones permiten volver a la lista
+o actualizar el dato.
 
 Variables de servidor (nunca con `NEXT_PUBLIC_`):
 

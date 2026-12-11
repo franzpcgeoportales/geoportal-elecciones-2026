@@ -3,9 +3,13 @@ import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
 import {
   configurado,
+  editarMensaje,
   enlaceBot,
   enviarMensaje,
   escaparHtml,
+  menuPrefecto,
+  responderCallback,
+  resultadosProvincia,
   usuarioBot,
 } from "@/lib/telegram";
 
@@ -23,10 +27,17 @@ type Mensaje = {
   chat?: Chat;
 };
 
+type CallbackQuery = {
+  id: string;
+  data?: string;
+  message?: Mensaje;
+};
+
 type Actualizacion = {
   update_id?: number;
   message?: Mensaje;
   edited_message?: Mensaje;
+  callback_query?: CallbackQuery;
 };
 
 /** Compara el secreto del webhook sin filtrar su longitud por el tiempo. */
@@ -96,10 +107,10 @@ export async function GET() {
 }
 
 /**
- * Webhook del bot: Telegram envía aquí cada mensaje.
- * /start  → guarda o reactiva el chat y responde la bienvenida.
- * /stop   → desactiva los avisos.
- * /estado → cuántas personas están suscritas.
+ * Webhook del bot: Telegram envía aquí mensajes y toques de botones.
+ * /start        → suscribe el chat y muestra la bienvenida.
+ * /resultados   → menú de provincias (prefecto).
+ * /stop, /estado, botones p:<id> y pref.
  * Siempre responde 200 para que Telegram no reintente.
  */
 export async function POST(request: NextRequest) {
@@ -116,6 +127,12 @@ export async function POST(request: NextRequest) {
   try {
     actualizacion = (await request.json()) as Actualizacion;
   } catch {
+    return Response.json({ ok: true });
+  }
+
+  const callback = actualizacion.callback_query;
+  if (callback?.id) {
+    await atenderCallback(callback);
     return Response.json({ ok: true });
   }
 
@@ -148,10 +165,21 @@ export async function POST(request: NextRequest) {
           "",
           "Te avisaré por aquí cada vez que se registre una <b>validación</b> o una <b>impugnación</b> en el geoportal de Elecciones 2026 (prefecto y alcalde).",
           "",
+          "También puedes consultar los resultados de prefecto por provincia.",
+          "",
+          "/resultados — resultados de prefecto",
           "/estado — cuántas personas reciben los avisos",
           "/stop — dejar de recibirlos",
         ].join("\n"),
+        {
+          inline_keyboard: [
+            [{ text: "🗳️ Resultados de prefecto", callback_data: "pref" }],
+          ],
+        },
       );
+    } else if (comando === "/resultados" || comando === "/prefecto" || comando === "/provincias") {
+      const menu = await menuPrefecto();
+      await enviarMensaje(chatId, menu.texto, menu.teclado);
     } else if (comando === "/stop") {
       await consultar<{ chat_id: string }>(
         `UPDATE public.telegram_suscriptores
@@ -172,7 +200,7 @@ export async function POST(request: NextRequest) {
     } else {
       await enviarMensaje(
         chatId,
-        "Usa /start para recibir avisos, /estado para ver cuántos están suscritos y /stop para dejarlos.",
+        "Usa /start para recibir avisos, /resultados para consultar prefecto, /estado para ver cuántos están suscritos y /stop para dejarlos.",
       );
     }
   } catch (error) {
@@ -180,4 +208,46 @@ export async function POST(request: NextRequest) {
   }
 
   return Response.json({ ok: true });
+}
+
+/** Toques de botones: menú de provincias (pref) y detalle (p:<id>). */
+async function atenderCallback(callback: CallbackQuery): Promise<void> {
+  const chat = callback.message?.chat;
+  const messageId = callback.message?.message_id;
+  const datos = callback.data ?? "";
+
+  if (!chat?.id || !messageId) {
+    await responderCallback(callback.id);
+    return;
+  }
+
+  const chatId = String(chat.id);
+
+  try {
+    if (datos === "pref") {
+      const menu = await menuPrefecto();
+      await responderCallback(callback.id);
+      const editado = await editarMensaje(chatId, messageId, menu.texto, menu.teclado);
+      if (!editado) await enviarMensaje(chatId, menu.texto, menu.teclado);
+      return;
+    }
+
+    if (datos.startsWith("p:")) {
+      const provinciaId = datos.slice(2);
+      const ficha = await resultadosProvincia(provinciaId);
+      if (!ficha) {
+        await responderCallback(callback.id, "No encontré esa provincia.");
+        return;
+      }
+      await responderCallback(callback.id);
+      const editado = await editarMensaje(chatId, messageId, ficha.texto, ficha.teclado);
+      if (!editado) await enviarMensaje(chatId, ficha.texto, ficha.teclado);
+      return;
+    }
+
+    await responderCallback(callback.id, "Opción no válida.");
+  } catch (error) {
+    console.error("POST /api/telegram (callback)", error);
+    await responderCallback(callback.id);
+  }
 }

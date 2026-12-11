@@ -1,5 +1,5 @@
 import "server-only";
-import { consultar } from "@/lib/servidor";
+import { consultar, consultarUna } from "@/lib/servidor";
 import type { Validacion } from "@/lib/tipos";
 
 /**
@@ -20,6 +20,58 @@ type Respuesta<T> = {
 };
 
 export type ResultadoEnvio = "ok" | "bloqueado" | "error";
+
+export type Boton = { text: string; callback_data: string };
+export type Teclado = { inline_keyboard: Boton[][] };
+
+const CONECTORES = new Set([
+  "de",
+  "del",
+  "la",
+  "las",
+  "los",
+  "el",
+  "y",
+  "e",
+  "da",
+  "do",
+  "dos",
+  "das",
+]);
+
+/** Pasa MAYÚSCULAS del CNE a un texto legible, conservando siglas cortas. */
+export function titulo(texto: string): string {
+  return texto
+    .split(/\s+/)
+    .map((original, indice) => {
+      const minuscula = original.toLowerCase();
+      const limpia = minuscula.replace(/[^a-záéíóúñü]/g, "");
+      if (indice > 0 && CONECTORES.has(limpia)) return minuscula;
+      if (
+        limpia.length > 0 &&
+        limpia.length <= 4 &&
+        original === original.toUpperCase() &&
+        /[A-ZÁÉÍÓÚÑÜ]/.test(original)
+      ) {
+        return original;
+      }
+      return minuscula.charAt(0).toUpperCase() + minuscula.slice(1);
+    })
+    .join(" ");
+}
+
+const nf = new Intl.NumberFormat("es-EC");
+
+function votos(valor: number | string | null): string {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? nf.format(numero) : "—";
+}
+
+function pct(valor: number | string | null): string {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? `${numero.toFixed(1).replace(".", ",")} %` : "—";
+}
+
 
 function token(): string {
   const valor = process.env.TELEGRAM_BOT_TOKEN?.trim();
@@ -94,6 +146,7 @@ export function mensajeValidacion(v: Validacion): string {
 export async function enviarMensaje(
   chatId: string | number,
   html: string,
+  teclado?: Teclado,
 ): Promise<ResultadoEnvio> {
   try {
     const respuesta = await llamar("sendMessage", {
@@ -101,6 +154,7 @@ export async function enviarMensaje(
       text: html,
       parse_mode: "HTML",
       disable_web_page_preview: true,
+      ...(teclado ? { reply_markup: teclado } : {}),
     });
     if (respuesta.ok) return "ok";
 
@@ -163,6 +217,185 @@ export async function notificarValidacion(
   }
 
   return { enviados, total: filas.length };
+}
+
+/** Responde al toque de un botón (quita el relojito en el celular). */
+export async function responderCallback(
+  callbackId: string,
+  texto?: string,
+): Promise<void> {
+  try {
+    await llamar("answerCallbackQuery", {
+      callback_query_id: callbackId,
+      ...(texto ? { text: texto } : {}),
+    });
+  } catch (error) {
+    console.error("Telegram answerCallbackQuery:", error);
+  }
+}
+
+/** Edita el mensaje de un botón. Devuelve false si conviene enviar uno nuevo. */
+export async function editarMensaje(
+  chatId: string | number,
+  messageId: number,
+  html: string,
+  teclado?: Teclado,
+): Promise<boolean> {
+  try {
+    const respuesta = await llamar("editMessageText", {
+      chat_id: String(chatId),
+      message_id: messageId,
+      text: html,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      ...(teclado ? { reply_markup: teclado } : {}),
+    });
+    if (respuesta.ok) return true;
+    const detalle = (respuesta.description ?? "").toLowerCase();
+    if (detalle.includes("message is not modified")) return true;
+    if (detalle.includes("message to edit not found")) return false;
+    console.error("Telegram editMessageText:", respuesta.description);
+    return false;
+  } catch (error) {
+    console.error("Telegram editMessageText:", error);
+    return false;
+  }
+}
+
+const ID_PROVINCIA = /^PRO-\d{1,3}$/;
+
+/** Menú con las provincias para consultar prefecto. */
+export async function menuPrefecto(): Promise<{
+  texto: string;
+  teclado: Teclado;
+}> {
+  const provincias = await consultar<{
+    territorio_id: string;
+    territorio: string;
+    corte_cne: string | null;
+  }>(
+    `SELECT territorio_id, territorio, corte_cne
+       FROM public.territorios
+      WHERE cod_dignidad = 17 AND nivel = 'PROVINCIA'
+      ORDER BY territorio`,
+  );
+
+  const botones: Boton[] = provincias.map((p) => ({
+    text: titulo(p.territorio),
+    callback_data: `p:${p.territorio_id}`,
+  }));
+  const filas: Boton[][] = [];
+  for (let i = 0; i < botones.length; i += 2) {
+    filas.push(botones.slice(i, i + 2));
+  }
+
+  const corte = provincias.find((p) => p.corte_cne)?.corte_cne;
+  return {
+    texto: [
+      "🗳️ <b>Resultados de prefecto</b>",
+      corte ? `Corte CNE: ${fecha(corte)}` : "",
+      "",
+      "Elige una provincia:",
+    ]
+      .filter((linea) => linea !== "")
+      .join("\n"),
+    teclado: { inline_keyboard: filas },
+  };
+}
+
+/** Detalle de una provincia: top 3, participación y actas. */
+export async function resultadosProvincia(id: string): Promise<{
+  texto: string;
+  teclado: Teclado;
+} | null> {
+  if (!ID_PROVINCIA.test(id)) return null;
+
+  const [provincia, candidatos] = await Promise.all([
+    consultarUna<{
+      territorio: string;
+      votos_validos: number | string | null;
+      participacion: number | string | null;
+      actas_pendientes: number | null;
+      actas_total: number | null;
+      corte_cne: string | null;
+    }>(
+      `SELECT territorio,
+              votos_validos,
+              participacion::float8 AS participacion,
+              actas_pendientes,
+              (actas_validas + actas_novedad + actas_pendientes) AS actas_total,
+              corte_cne
+         FROM public.territorios
+        WHERE cod_dignidad = 17
+          AND nivel = 'PROVINCIA'
+          AND territorio_id = $1`,
+      [id],
+    ),
+    consultar<{
+      puesto: number;
+      candidato: string;
+      organizacion: string;
+      votos: number | string;
+      porcentaje: number | string;
+    }>(
+      `SELECT puesto, candidato, organizacion, votos, porcentaje::float8 AS porcentaje
+         FROM public.resultados
+        WHERE cod_dignidad = 17 AND territorio_id = $1
+        ORDER BY puesto
+        LIMIT 4`,
+      [id],
+    ),
+  ]);
+
+  if (!provincia) return null;
+
+  const medallas = ["🥇", "🥈", "🥉", "4️⃣"];
+  const lineas = [
+    `🗳️ <b>Prefecto — ${escaparHtml(titulo(provincia.territorio))}</b>`,
+    provincia.corte_cne ? `Corte CNE: ${fecha(provincia.corte_cne)}` : "",
+    "",
+  ];
+
+  if (candidatos.length === 0) {
+    lineas.push("Aún no hay resultados cargados para esta provincia.");
+  } else {
+    candidatos.slice(0, 3).forEach((c, i) => {
+      lineas.push(
+        `${medallas[i]} <b>${escaparHtml(titulo(c.candidato))}</b>`,
+        `${escaparHtml(titulo(c.organizacion))}`,
+        `${votos(c.votos)} votos · ${pct(c.porcentaje)}`,
+      );
+      if (i < Math.min(candidatos.length, 3) - 1) lineas.push("");
+    });
+    if (candidatos.length > 3) {
+      lineas.push(
+        "",
+        `…y ${candidatos.length - 3} candidato(s) más en el geoportal.`,
+      );
+    }
+  }
+
+  const pendientes = Number(provincia.actas_pendientes ?? 0);
+  const total = Number(provincia.actas_total ?? 0);
+  lineas.push(
+    "",
+    `📊 Participación: ${pct(provincia.participacion)}`,
+    pendientes > 0
+      ? `📋 Actas: ${votos(total - pendientes)}/${votos(total)} · ${votos(pendientes)} pendiente(s)`
+      : `📋 Actas: ${votos(total)} contabilizadas`,
+  );
+
+  return {
+    texto: lineas.filter((linea, i) => !(linea === "" && i === lineas.length - 1)).join("\n"),
+    teclado: {
+      inline_keyboard: [
+        [
+          { text: "⬅️ Otras provincias", callback_data: "pref" },
+          { text: "🔄 Actualizar", callback_data: `p:${id}` },
+        ],
+      ],
+    },
+  };
 }
 
 let cacheUsuario: string | null = null;
