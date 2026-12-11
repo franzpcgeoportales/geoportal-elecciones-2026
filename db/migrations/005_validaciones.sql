@@ -1,8 +1,8 @@
 -- 005_validaciones.sql
 -- Validación e impugnación de resultados para prefecto (17) y alcalde (18).
 -- Una fila por territorio y dignidad: si se vuelve a registrar, se actualiza.
--- La escritura pasa siempre por /api/validaciones (clave de edición); la
--- lectura es pública a través de la misma API.
+-- La escritura pasa siempre por /api/validaciones (responsable obligatorio); la
+-- lectura es pública a través de la misma API. No requiere clave ni cuenta.
 
 CREATE TABLE IF NOT EXISTS public.validaciones (
   cod_dignidad   smallint NOT NULL,

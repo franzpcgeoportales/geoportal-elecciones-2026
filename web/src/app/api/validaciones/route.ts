@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
 import type { EstadoValidacion, Validacion } from "@/lib/tipos";
@@ -22,17 +21,7 @@ const SELECT_VALIDACION = `
       ON t.cod_dignidad = v.cod_dignidad
      AND t.territorio_id = v.territorio_id`;
 
-/** Compara la clave sin filtrar su longitud por el tiempo de respuesta. */
-function claveCorrecta(recibida: unknown): boolean {
-  const esperada = process.env.CLAVE_EDICION;
-  if (!esperada || typeof recibida !== "string" || recibida.length === 0) {
-    return false;
-  }
-  const a = createHash("sha256").update(recibida).digest();
-  const b = createHash("sha256").update(esperada).digest();
-  return timingSafeEqual(a, b);
-}
-
+/** Normaliza un texto recibido del formulario. */
 function texto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
 }
@@ -75,20 +64,6 @@ export async function POST(request: NextRequest) {
     cuerpo = (await request.json()) as Record<string, unknown>;
   } catch {
     return Response.json({ error: "Cuerpo inválido." }, { status: 400 });
-  }
-
-  const clave = request.headers.get("x-clave-edicion") ?? cuerpo.clave;
-  if (!process.env.CLAVE_EDICION) {
-    return Response.json(
-      { error: "Falta configurar CLAVE_EDICION en el servidor." },
-      { status: 503 },
-    );
-  }
-  if (!claveCorrecta(clave)) {
-    return Response.json(
-      { error: "Clave de edición incorrecta." },
-      { status: 401 },
-    );
   }
 
   const cod = Number(cuerpo.dignidad);

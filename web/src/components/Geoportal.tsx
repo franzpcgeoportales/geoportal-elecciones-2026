@@ -70,6 +70,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
   const [tab, setTab] = useState<Tab>("leyenda");
   const [filtro, setFiltro] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState<string | null>(null);
+  const [validacionAbierta, setValidacionAbierta] = useState<string | null>(null);
   const [enfocar, setEnfocar] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
@@ -238,6 +239,16 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     [validaciones],
   );
 
+  const territorioModal = validacionAbierta
+    ? detalle?.territorio?.id === validacionAbierta
+      ? detalle.territorio
+      : ganadores.find((t) => t.id === validacionAbierta) ?? null
+    : null;
+
+  const validacionModal = validacionAbierta
+    ? validacionPorTerritorio.get(validacionAbierta) ?? null
+    : null;
+
   const resumenValidacion = useMemo(() => {
     const validadas = validaciones.filter((v) => v.estado === "VALIDADO").length;
     const impugnadas = validaciones.filter((v) => v.estado === "IMPUGNADO").length;
@@ -266,6 +277,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     if (!id) return;
     setSeleccion(id);
     setEnfocar(null);
+    if (validable) setValidacionAbierta(id);
   };
 
   const alElegirDeLista = (id: string) => {
@@ -277,6 +289,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     setSeleccion(null);
     setEnfocar(null);
     setDetalle(null);
+    setValidacionAbierta(null);
   };
 
   const alGuardarValidacion = (v: Validacion) => {
@@ -330,6 +343,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                   setBusqueda("");
                   setDetalle(null);
                   setValidaciones([]);
+                  setValidacionAbierta(null);
                   if (nuevo !== 17 && nuevo !== 18 && tab === "mas") {
                     setTab("leyenda");
                   }
@@ -563,11 +577,22 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
             onSeleccion={alElegir}
           />
           <div className="pointer-events-none absolute left-3 top-3 z-[1000] max-w-[260px] rounded-lg bg-white/90 px-3 py-2 text-[11px] leading-snug text-slate-600 shadow-sm ring-1 ring-slate-200 backdrop-blur">
-            Haz clic en un territorio para ver el detalle. El color indica la{" "}
+            Haz clic en un territorio para ver el detalle
+            {validable ? " y registrar su validación" : ""}. El color indica la{" "}
             {modo === "partido" ? "organización ganadora" : "votación del primer candidato"}.
           </div>
         </main>
       </div>
+
+      {validable && validacionAbierta && territorioModal && (
+        <ModalValidacion
+          territorio={territorioModal}
+          codDignidad={cod}
+          validacion={validacionModal}
+          onCerrar={() => setValidacionAbierta(null)}
+          onGuardada={alGuardarValidacion}
+        />
+      )}
     </div>
   );
 }
@@ -1071,6 +1096,106 @@ function DetalleTerritorio({
   );
 }
 
+function ModalValidacion({
+  territorio,
+  codDignidad,
+  validacion,
+  onCerrar,
+  onGuardada,
+}: {
+  territorio: PropiedadTerritorio;
+  codDignidad: number;
+  validacion: Validacion | null;
+  onCerrar: () => void;
+  onGuardada: (v: Validacion) => void;
+}) {
+  useEffect(() => {
+    const overflowPrevio = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const alTeclear = (evento: KeyboardEvent) => {
+      if (evento.key === "Escape") onCerrar();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => {
+      document.body.style.overflow = overflowPrevio;
+      window.removeEventListener("keydown", alTeclear);
+    };
+  }, [onCerrar]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[2000] flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="titulo-validacion"
+      onClick={onCerrar}
+    >
+      <div
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl"
+        onClick={(evento) => evento.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              Validación e impugnación
+            </div>
+            <h2
+              id="titulo-validacion"
+              className="truncate text-[16px] font-semibold leading-tight text-slate-900"
+            >
+              {territorio.nombre}
+            </h2>
+            <p className="truncate text-[11px] text-slate-500">
+              {[territorio.canton, territorio.provincia].filter(Boolean).join(" · ") ||
+                "—"}
+            </p>
+          </div>
+          <button
+            onClick={onCerrar}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-slate-300 text-[16px] leading-none text-slate-600 hover:bg-slate-50"
+            aria-label="Cerrar"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="mt-3 rounded-lg bg-slate-50 p-2.5">
+          <div className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
+            Primer lugar
+          </div>
+          <div className="mt-0.5 text-[13px] font-semibold leading-tight text-slate-900">
+            {territorio.candidato_1 ?? "—"}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600">
+            <span
+              className="h-2 w-2 shrink-0 rounded-sm"
+              style={{ background: territorio.color ?? "#cbd5e1" }}
+            />
+            <span className="truncate">{territorio.organizacion_1 ?? "—"}</span>
+            <span className="ml-auto shrink-0 tabular-nums text-slate-500">
+              {porcentaje(territorio.porc_1)}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-3">
+          <ValidacionTerritorio
+            codDignidad={codDignidad}
+            territorioId={territorio.id}
+            validacion={validacion}
+            onGuardada={onGuardada}
+          />
+        </div>
+
+        <p className="mt-2 text-[10px] text-slate-400">
+          La validación es pública y queda registrada con el nombre del
+          responsable.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ValidacionTerritorio({
   codDignidad,
   territorioId,
@@ -1088,7 +1213,6 @@ function ValidacionTerritorio({
   );
   const [observacion, setObservacion] = useState(validacion?.observacion ?? "");
   const [responsable, setResponsable] = useState(validacion?.responsable ?? "");
-  const [clave, setClave] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guardado, setGuardado] = useState(false);
@@ -1104,7 +1228,6 @@ function ValidacionTerritorio({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-clave-edicion": clave,
         },
         body: JSON.stringify({
           dignidad: codDignidad,
@@ -1122,7 +1245,6 @@ function ValidacionTerritorio({
         throw new Error(datos.error ?? "No se pudo guardar la validación.");
       }
       onGuardada(datos.validacion);
-      setClave("");
       setGuardado(true);
       setAbierto(false);
     } catch (e) {
@@ -1218,21 +1340,6 @@ function ValidacionTerritorio({
               required
               maxLength={120}
               placeholder="Nombre de quien registra"
-              className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-900"
-            />
-          </label>
-
-          <label className="block">
-            <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">
-              Clave de edición
-            </span>
-            <input
-              type="password"
-              value={clave}
-              onChange={(e) => setClave(e.target.value)}
-              required
-              autoComplete="off"
-              placeholder="Clave del servidor"
               className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-slate-900"
             />
           </label>

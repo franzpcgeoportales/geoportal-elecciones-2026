@@ -72,33 +72,25 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
 | `/api/detalle` | Ficha de un territorio: primero, segundo y resto de candidatos |
 | `/api/organizaciones` | Ranking de partidos o movimientos |
 | `/api/candidatos` | Ranking nacional de candidatos (CPCCS) |
-| `/api/validaciones` | Validaciones e impugnaciones de prefecto y alcalde (lectura pública; escritura con clave) |
+| `/api/validaciones` | Validaciones e impugnaciones de prefecto y alcalde (lectura y escritura pública) |
 
 ## Validaciones e impugnaciones
 
-Solo para **prefecto (17)** y **alcalde (18)**. Al abrir la ficha de una
-provincia o cantón aparece el bloque *Validación del resultado*, donde se
-registra el estado (validado o impugnado), la observación y el responsable.
-Los territorios con una validación muestran una insignia en las listas y en
-*Más votados*; el panel resume cuántas están validadas, impugnadas y sin
-revisar.
+Solo para **prefecto (17)** y **alcalde (18)**. Al tocar una provincia o cantón
+en el mapa se abre una ventana emergente con el formulario; el mismo bloque
+aparece en la ficha lateral. Se registra el estado (validado o impugnado), la
+observación y el responsable. Los territorios con una validación muestran una
+insignia en las listas y en *Más votados*; el panel resume cuántas están
+validadas, impugnadas y sin revisar.
 
 - Lectura: pública a través de `/api/validaciones?dignidad=18`.
-- Escritura: `POST /api/validaciones` con la cabecera `x-clave-edicion`.
-- La clave se configura en la variable de servidor **`CLAVE_EDICION`**, nunca
-  con prefijo `NEXT_PUBLIC_`.
+- Escritura: `POST /api/validaciones`; no requiere clave ni cuenta.
+- El **responsable** es obligatorio y queda visible junto con la observación.
+- Para impugnar se exige explicar el motivo en la observación.
 - Cada territorio tiene una sola validación vigente: al guardar de nuevo se
   actualiza (no se duplica).
 - La tabla `public.validaciones` no permite escritura directa a `anon` ni
   `authenticated`; el sitio escribe con la conexión del servidor.
-
-```bash
-# local: agregar a web/.env.local
-CLAVE_EDICION=<clave larga y privada>
-```
-
-En Vercel, cargar `CLAVE_EDICION` como *Secret* en Production, Preview y
-Development, igual que `DATABASE_URL`.
 
 ## Desplegar en Vercel
 
@@ -120,7 +112,6 @@ Si se importa el repositorio en un proyecto nuevo de Vercel:
 
    ```
    DATABASE_URL = <cadena del pooler de Supabase, puerto 6543>
-   CLAVE_EDICION = <clave larga para registrar validaciones>
    ```
 
 4. Desplegar. El comando de build es el estándar (`npm run build`).
