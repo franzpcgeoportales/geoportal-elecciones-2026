@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { consultar } from "@/lib/servidor";
+import { exigirDignidad } from "@/lib/sesion";
 
 const NIVELES: Record<
   string,
@@ -55,9 +56,8 @@ type Fila = {
 
 export async function GET(request: NextRequest) {
   const cod = Number(request.nextUrl.searchParams.get("dignidad") ?? 18);
-  if (!Number.isInteger(cod)) {
-    return Response.json({ error: "Dignidad no válida" }, { status: 400 });
-  }
+  const acceso = await exigirDignidad(cod);
+  if ("respuesta" in acceso) return acceso.respuesta;
 
   const [dignidad] = await consultar<{ nivel_mapa: string; dignidad: string }>(
     "SELECT nivel_mapa, dignidad FROM public.dignidades WHERE cod_dignidad = $1",
@@ -144,6 +144,6 @@ export async function GET(request: NextRequest) {
 
   return Response.json(
     { type: "FeatureCollection", nivel: nivel.nivel, dignidad: dignidad.dignidad, features },
-    { headers: { "Cache-Control": "no-store" } },
+    { headers: { "Cache-Control": "private, no-store" } },
   );
 }

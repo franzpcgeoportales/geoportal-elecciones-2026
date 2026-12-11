@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
+import { exigirDignidad, exigirSesion } from "@/lib/sesion";
 import { notificarValidacion } from "@/lib/telegram";
 import type { EstadoValidacion, Validacion } from "@/lib/tipos";
 
@@ -29,15 +30,21 @@ function texto(valor: unknown): string {
 }
 
 export async function GET(request: NextRequest) {
+  const sesion = await exigirSesion();
+  if ("respuesta" in sesion) return sesion.respuesta;
+
   const cod = Number(request.nextUrl.searchParams.get("dignidad"));
   const id = request.nextUrl.searchParams.get("id");
 
   if (!DIGNIDADES_VALIDABLES.has(cod)) {
     return Response.json(
       { error: "La validación solo aplica a prefecto (17) y alcalde (18)." },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "private, no-store" } },
     );
   }
+
+  const acceso = await exigirDignidad(cod);
+  if ("respuesta" in acceso) return acceso.respuesta;
 
   try {
     const filas = id
@@ -49,7 +56,7 @@ export async function GET(request: NextRequest) {
 
     return Response.json(
       { validaciones: filas },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     console.error("GET /api/validaciones", error);
@@ -61,11 +68,17 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const sesion = await exigirSesion();
+  if ("respuesta" in sesion) return sesion.respuesta;
+
   let cuerpo: Record<string, unknown>;
   try {
     cuerpo = (await request.json()) as Record<string, unknown>;
   } catch {
-    return Response.json({ error: "Cuerpo inválido." }, { status: 400 });
+    return Response.json(
+      { error: "Cuerpo inválido." },
+      { status: 400, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 
   const cod = Number(cuerpo.dignidad);
@@ -77,9 +90,12 @@ export async function POST(request: NextRequest) {
   if (!DIGNIDADES_VALIDABLES.has(cod)) {
     return Response.json(
       { error: "La validación solo aplica a prefecto (17) y alcalde (18)." },
-      { status: 400 },
+      { status: 400, headers: { "Cache-Control": "private, no-store" } },
     );
   }
+
+  const acceso = await exigirDignidad(cod);
+  if ("respuesta" in acceso) return acceso.respuesta;
   if (!territorioId) {
     return Response.json({ error: "Falta el territorio." }, { status: 400 });
   }
@@ -162,7 +178,7 @@ export async function POST(request: NextRequest) {
 
     return Response.json(
       { validacion: guardada },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     console.error("POST /api/validaciones", error);

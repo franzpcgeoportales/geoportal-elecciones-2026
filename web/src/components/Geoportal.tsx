@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import type { FeatureCollection, Geometry } from "geojson";
 import Mapa from "@/components/Mapa";
 import type {
@@ -14,10 +15,12 @@ import type {
   Organizacion,
   PropiedadTerritorio,
   TelegramInfo,
+  UsuarioPublico,
   Validacion,
 } from "@/lib/tipos";
 
 type Props = {
+  usuario: UsuarioPublico;
   dignidades: Dignidad[];
   kpis: Kpi[];
   huellaInicial: string | null;
@@ -59,8 +62,13 @@ function capitalizar(texto: string) {
 
 type Tab = "leyenda" | "ranking" | "territorios" | "mas";
 
-export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
-  const [cod, setCod] = useState(18);
+export default function Geoportal({ usuario, dignidades, kpis, huellaInicial }: Props) {
+  const router = useRouter();
+  const codInicial = dignidades.some((d) => d.cod_dignidad === 18)
+    ? 18
+    : (dignidades[0]?.cod_dignidad ?? 18);
+  const [cod, setCod] = useState(codInicial);
+  const [saliendo, setSaliendo] = useState(false);
   const [version, setVersion] = useState(0);
   const [datos, setDatos] = useState<FeatureCollection<Geometry, Record<string, unknown>> | null>(null);
   const [orgs, setOrgs] = useState<Organizacion[]>([]);
@@ -101,6 +109,10 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
         signal: control.signal,
         cache: "no-store",
       }).then((r) => {
+        if (r.status === 401) {
+          router.refresh();
+          throw new Error("Sesión expirada");
+        }
         if (!r.ok) throw new Error("No se pudo cargar el mapa");
         return r.json();
       }),
@@ -128,7 +140,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
         if (!control.signal.aborted) setCargando(false);
       });
     return () => control.abort();
-  }, [cod, version]);
+  }, [cod, version, router]);
 
   // Detalle del territorio seleccionado
   useEffect(() => {
@@ -317,6 +329,15 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
     }
   };
 
+  const cerrarSesion = async () => {
+    setSaliendo(true);
+    try {
+      await fetch("/api/sesion", { method: "DELETE" });
+    } finally {
+      router.refresh();
+    }
+  };
+
   return (
     <div className="flex h-dvh flex-col bg-[#f4f6f8]">
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 md:px-6">
@@ -352,9 +373,22 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
           <span className="hidden text-[12px] tabular-nums text-slate-600 md:inline">
             Corte: {fechaCorte(kpi?.corte_cne)}
           </span>
-          <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200">
+          <span className="hidden rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200 sm:inline">
             PRELIMINAR
           </span>
+          <span
+            className="max-w-[140px] truncate rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700"
+            title={`${usuario.nombre} (@${usuario.usuario})`}
+          >
+            @{usuario.usuario}
+          </span>
+          <button
+            onClick={cerrarSesion}
+            disabled={saliendo}
+            className="rounded-full border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-slate-900 hover:text-slate-900 disabled:opacity-50"
+          >
+            {saliendo ? "…" : "Salir"}
+          </button>
         </div>
       </header>
 
@@ -394,6 +428,10 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                   {dignidad.descripcion}
                 </span>
               )}
+              <span className="mt-0.5 block text-[10px] text-slate-400">
+                {dignidades.length} de 9 dignidad{dignidades.length === 1 ? "" : "es"}{" "}
+                habilitada{dignidades.length === 1 ? "" : "s"} para @{usuario.usuario}
+              </span>
             </label>
 
             <div className="grid grid-cols-2 gap-2">
@@ -486,6 +524,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
                 codDignidad={cod}
                 validacion={validacionPorTerritorio.get(seleccion) ?? null}
                 onValidacionGuardada={alGuardarValidacion}
+                responsablePorDefecto={usuario.nombre}
               />
             ) : (
               <>
@@ -624,6 +663,7 @@ export default function Geoportal({ dignidades, kpis, huellaInicial }: Props) {
           validacion={validacionModal}
           onCerrar={() => setValidacionAbierta(null)}
           onGuardada={alGuardarValidacion}
+          responsablePorDefecto={usuario.nombre}
         />
       )}
 
@@ -1004,6 +1044,7 @@ function DetalleTerritorio({
   codDignidad,
   validacion,
   onValidacionGuardada,
+  responsablePorDefecto,
 }: {
   detalle: Detalle | null;
   cargando: boolean;
@@ -1011,6 +1052,7 @@ function DetalleTerritorio({
   codDignidad: number;
   validacion: Validacion | null;
   onValidacionGuardada: (v: Validacion) => void;
+  responsablePorDefecto: string;
 }) {
   const t: PropiedadTerritorio | null = detalle?.territorio ?? null;
 
@@ -1074,6 +1116,7 @@ function DetalleTerritorio({
               territorioId={t.id}
               validacion={validacion}
               onGuardada={onValidacionGuardada}
+              responsablePorDefecto={responsablePorDefecto}
             />
           ) : null}
 
@@ -1317,12 +1360,14 @@ function ModalValidacion({
   validacion,
   onCerrar,
   onGuardada,
+  responsablePorDefecto,
 }: {
   territorio: PropiedadTerritorio;
   codDignidad: number;
   validacion: Validacion | null;
   onCerrar: () => void;
   onGuardada: (v: Validacion) => void;
+  responsablePorDefecto: string;
 }) {
   useEffect(() => {
     const overflowPrevio = document.body.style.overflow;
@@ -1399,6 +1444,7 @@ function ModalValidacion({
             territorioId={territorio.id}
             validacion={validacion}
             onGuardada={onGuardada}
+            responsablePorDefecto={responsablePorDefecto}
           />
         </div>
 
@@ -1416,18 +1462,22 @@ function ValidacionTerritorio({
   territorioId,
   validacion,
   onGuardada,
+  responsablePorDefecto,
 }: {
   codDignidad: number;
   territorioId: string;
   validacion: Validacion | null;
   onGuardada: (v: Validacion) => void;
+  responsablePorDefecto: string;
 }) {
   const [abierto, setAbierto] = useState(!validacion);
   const [estado, setEstado] = useState<EstadoValidacion>(
     validacion?.estado ?? "VALIDADO",
   );
   const [observacion, setObservacion] = useState(validacion?.observacion ?? "");
-  const [responsable, setResponsable] = useState(validacion?.responsable ?? "");
+  const [responsable, setResponsable] = useState(
+    validacion?.responsable ?? responsablePorDefecto,
+  );
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guardado, setGuardado] = useState(false);

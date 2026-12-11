@@ -108,7 +108,7 @@ def main() -> int:
         secreto = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
         datos: dict = {
             "url": args.url,
-            "allowed_updates": ["message"],
+            "allowed_updates": ["message", "callback_query"],
             "drop_pending_updates": True,
         }
         if secreto:
@@ -118,6 +118,30 @@ def main() -> int:
             print("No se pudo configurar el webhook:", resultado)
             return 1
         print("Webhook configurado en", args.url)
+        comandos = llamar(
+            "setMyCommands",
+            {
+                "commands": [
+                    {
+                        "command": "resultados",
+                        "description": "Resultados de prefecto por provincia",
+                    },
+                    {
+                        "command": "start",
+                        "description": "Suscribirse a los avisos",
+                    },
+                    {
+                        "command": "estado",
+                        "description": "Ver cuántos están suscritos",
+                    },
+                    {
+                        "command": "stop",
+                        "description": "Dejar de recibir avisos",
+                    },
+                ]
+            },
+        )
+        print("Comandos del menú:", "OK" if comandos.get("ok") else comandos)
         if not secreto:
             print(
                 "Aviso: TELEGRAM_WEBHOOK_SECRET está vacío; el webhook acepta "

@@ -47,11 +47,14 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
    python scripts/aplicar_migraciones.py
    ```
 
-3. Cargar los datos del CNE (idempotente; `--recargar` vuelve a llenar):
+3. Cargar los datos del CNE (idempotente; `--recargar` vuelve a llenar) y crear los 5 usuarios del sistema:
 
    ```bash
    python scripts/cargar_datos.py
+   python scripts/crear_usuarios.py
    ```
+
+   `crear_usuarios.py` genera las contraseñas en `CREDENCIALES_USUARIOS.md` (ignorado por Git).
 
 4. Levantar la aplicación:
 
@@ -67,13 +70,29 @@ El detalle de columnas, dignidades y cobertura está en `LEEME.txt`.
 
 | Ruta | Contenido |
 |---|---|
-| `/api/estado` | Salud de la conexión y huella de los datos |
-| `/api/mapa` | GeoJSON por dignidad y nivel, con el ganador de cada territorio |
+| `/api/estado` | Salud de la conexión y huella de los datos (pública) |
+| `/api/sesion` | Inicio, consulta y cierre de sesión con cookie `httpOnly` |
+| `/api/registro` | Registro público de cuentas (solo acceso de lectura a Alcalde `18`) |
+| `/api/mapa` | GeoJSON por dignidad y nivel, protegido por permisos de usuario |
 | `/api/detalle` | Ficha de un territorio: primero, segundo y resto de candidatos |
 | `/api/organizaciones` | Ranking de partidos o movimientos |
 | `/api/candidatos` | Ranking nacional de candidatos (CPCCS) |
-| `/api/validaciones` | Validaciones e impugnaciones de prefecto y alcalde (lectura y escritura pública) |
-| `/api/telegram` | Avisos: webhook del bot y datos del enlace de invitación |
+| `/api/validaciones` | Validaciones e impugnaciones de prefecto y alcalde |
+| `/api/telegram` | Avisos: webhook del bot (POST) y datos del enlace (GET con sesión) |
+
+## Usuarios y permisos por dignidad
+
+El acceso al geoportal requiere sesión (`public.usuarios` y `public.sesiones`, contraseñas con `scrypt` y cookie `httpOnly`). Cada cuenta define el arreglo de `dignidades` que puede consultar; el permiso se verifica en el servidor tanto al cargar la página como en cada ruta API.
+
+Perfiles creados con `python scripts/crear_usuarios.py`:
+
+- `admin`: todas las dignidades (`17–25`).
+- `autoridades`: Prefecto (`17`) y Alcalde (`18`).
+- `concejales`: Concejales urbanos, rurales y por circunscripción (`19–21`).
+- `parroquial`: Vocales de junta parroquial rural (`22`).
+- `cpccs`: CPCCS Mujeres, Hombres y Pueblos/Exterior (`23–25`).
+
+Además, la pantalla de acceso incluye la pestaña **Registrarse**, donde cualquier persona puede crear una cuenta propia con acceso de lectura **exclusivamente a Alcalde (`18`)**.
 
 ## Validaciones e impugnaciones
 

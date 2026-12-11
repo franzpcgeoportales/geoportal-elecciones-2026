@@ -1,13 +1,20 @@
 import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
+import { exigirDignidad } from "@/lib/sesion";
 import type { Candidato, Detalle, PropiedadTerritorio } from "@/lib/tipos";
 
 export async function GET(request: NextRequest) {
   const cod = Number(request.nextUrl.searchParams.get("dignidad") ?? 18);
   const id = request.nextUrl.searchParams.get("id");
 
-  if (!Number.isInteger(cod) || !id) {
-    return Response.json({ error: "Faltan parámetros" }, { status: 400 });
+  const acceso = await exigirDignidad(cod);
+  if ("respuesta" in acceso) return acceso.respuesta;
+
+  if (!id) {
+    return Response.json(
+      { error: "Faltan parámetros" },
+      { status: 400, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 
   const [territorio, candidatos] = await Promise.all([
@@ -61,5 +68,5 @@ export async function GET(request: NextRequest) {
   ]);
 
   const respuesta: Detalle = { territorio, candidatos };
-  return Response.json(respuesta, { headers: { "Cache-Control": "no-store" } });
+  return Response.json(respuesta, { headers: { "Cache-Control": "private, no-store" } });
 }

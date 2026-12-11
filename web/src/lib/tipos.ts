@@ -104,3 +104,10 @@ export type Validacion = {
   creado_en: string;
   actualizado_en: string;
 };
+
+export type UsuarioPublico = {
+  usuario: string;
+  nombre: string;
+  dignidades: number[];
+  origen: "sistema" | "registro";
+};

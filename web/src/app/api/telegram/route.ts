@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
+import { exigirSesion } from "@/lib/sesion";
 import {
   configurado,
   editarMensaje,
@@ -66,8 +67,11 @@ async function contarSuscriptores(): Promise<number> {
   return Number(fila?.total ?? 0);
 }
 
-/** Información pública para el botón de avisos del sitio. */
+/** Información del bot para el botón de avisos del sitio (requiere sesión). */
 export async function GET() {
+  const sesion = await exigirSesion();
+  if ("respuesta" in sesion) return sesion.respuesta;
+
   if (!configurado()) {
     return Response.json(
       {
@@ -76,7 +80,7 @@ export async function GET() {
         enlace: null,
         suscriptores: 0,
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   }
 
@@ -90,7 +94,7 @@ export async function GET() {
         enlace: usuario ? enlaceBot(usuario) : null,
         suscriptores,
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     console.error("GET /api/telegram", error);
@@ -101,7 +105,7 @@ export async function GET() {
         enlace: null,
         suscriptores: 0,
       },
-      { status: 500, headers: { "Cache-Control": "no-store" } },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
     );
   }
 }

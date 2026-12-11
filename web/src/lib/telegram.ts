@@ -33,31 +33,95 @@ const CONECTORES = new Set([
   "el",
   "y",
   "e",
+  "o",
+  "u",
+  "al",
+  "en",
+  "con",
+  "por",
+  "para",
+  "sin",
+  "que",
+  "se",
+  "su",
+  "sus",
+  "un",
+  "una",
   "da",
   "do",
   "dos",
   "das",
 ]);
 
-/** Pasa MAYÚSCULAS del CNE a un texto legible, conservando siglas cortas. */
-export function titulo(texto: string): string {
+/** Siglas que el CNE escribe en mayúsculas y deben conservarse así. */
+const SIGLAS = new Set([
+  "ABC",
+  "ADN",
+  "ARI",
+  "CIA",
+  "CNE",
+  "CPCCS",
+  "CREO",
+  "MINGA",
+  "MOA",
+  "MPCG",
+  "MUPP",
+  "PHD",
+  "PID",
+  "PSC",
+  "UNIR",
+]);
+
+/**
+ * Pasa las MAYÚSCULAS del CNE a un texto legible. Con `siglas` conserva las
+ * siglas conocidas y los códigos con números (por ejemplo "ALIANZA 12-4").
+ */
+export function titulo(texto: string, siglas = false): string {
   return texto
     .split(/\s+/)
     .map((original, indice) => {
       const minuscula = original.toLowerCase();
       const limpia = minuscula.replace(/[^a-záéíóúñü]/g, "");
       if (indice > 0 && CONECTORES.has(limpia)) return minuscula;
-      if (
-        limpia.length > 0 &&
-        limpia.length <= 4 &&
-        original === original.toUpperCase() &&
-        /[A-ZÁÉÍÓÚÑÜ]/.test(original)
-      ) {
+      if (siglas && /\d/.test(original) && original === original.toUpperCase()) {
         return original;
       }
+      if (siglas && SIGLAS.has(limpia.toUpperCase())) return original;
       return minuscula.charAt(0).toUpperCase() + minuscula.slice(1);
     })
     .join(" ");
+}
+
+/** Nombres con tilde para el bot; el CNE los guarda sin acentos. */
+const NOMBRE_PROVINCIA: Record<string, string> = {
+  "PRO-1": "Azuay",
+  "PRO-2": "Bolívar",
+  "PRO-3": "Cañar",
+  "PRO-4": "Carchi",
+  "PRO-5": "Cotopaxi",
+  "PRO-6": "Chimborazo",
+  "PRO-7": "El Oro",
+  "PRO-8": "Esmeraldas",
+  "PRO-9": "Guayas",
+  "PRO-10": "Imbabura",
+  "PRO-11": "Loja",
+  "PRO-12": "Los Ríos",
+  "PRO-13": "Manabí",
+  "PRO-14": "Morona Santiago",
+  "PRO-15": "Napo",
+  "PRO-16": "Pastaza",
+  "PRO-17": "Pichincha",
+  "PRO-18": "Tungurahua",
+  "PRO-19": "Zamora Chinchipe",
+  "PRO-21": "Sucumbíos",
+  "PRO-22": "Orellana",
+  "PRO-23": "Santo Domingo de los Tsáchilas",
+  "PRO-24": "Santa Elena",
+};
+
+/** Nombre legible de una provincia; si no está en la lista, lo deduce. */
+function provincia(id: string, respaldo: string): string {
+  return NOMBRE_PROVINCIA[id] ?? titulo(respaldo);
 }
 
 const nf = new Intl.NumberFormat("es-EC");
@@ -280,8 +344,15 @@ export async function menuPrefecto(): Promise<{
       ORDER BY territorio`,
   );
 
+  provincias.sort((a, b) =>
+    provincia(a.territorio_id, a.territorio).localeCompare(
+      provincia(b.territorio_id, b.territorio),
+      "es",
+    ),
+  );
+
   const botones: Boton[] = provincias.map((p) => ({
-    text: titulo(p.territorio),
+    text: provincia(p.territorio_id, p.territorio),
     callback_data: `p:${p.territorio_id}`,
   }));
   const filas: Boton[][] = [];
@@ -310,17 +381,17 @@ export async function resultadosProvincia(id: string): Promise<{
 } | null> {
   if (!ID_PROVINCIA.test(id)) return null;
 
-  const [provincia, candidatos] = await Promise.all([
+  const [provinciaFila, candidatos] = await Promise.all([
     consultarUna<{
       territorio: string;
-      votos_validos: number | string | null;
+      n_opciones: number | null;
       participacion: number | string | null;
       actas_pendientes: number | null;
       actas_total: number | null;
       corte_cne: string | null;
     }>(
       `SELECT territorio,
-              votos_validos,
+              n_opciones,
               participacion::float8 AS participacion,
               actas_pendientes,
               (actas_validas + actas_novedad + actas_pendientes) AS actas_total,
@@ -342,44 +413,42 @@ export async function resultadosProvincia(id: string): Promise<{
          FROM public.resultados
         WHERE cod_dignidad = 17 AND territorio_id = $1
         ORDER BY puesto
-        LIMIT 4`,
+        LIMIT 3`,
       [id],
     ),
   ]);
 
-  if (!provincia) return null;
+  if (!provinciaFila) return null;
 
-  const medallas = ["🥇", "🥈", "🥉", "4️⃣"];
+  const medallas = ["🥇", "🥈", "🥉"];
   const lineas = [
-    `🗳️ <b>Prefecto — ${escaparHtml(titulo(provincia.territorio))}</b>`,
-    provincia.corte_cne ? `Corte CNE: ${fecha(provincia.corte_cne)}` : "",
+    `🗳️ <b>Prefecto — ${escaparHtml(provincia(id, provinciaFila.territorio))}</b>`,
+    provinciaFila.corte_cne ? `Corte CNE: ${fecha(provinciaFila.corte_cne)}` : "",
     "",
   ];
 
   if (candidatos.length === 0) {
     lineas.push("Aún no hay resultados cargados para esta provincia.");
   } else {
-    candidatos.slice(0, 3).forEach((c, i) => {
+    candidatos.forEach((c, i) => {
       lineas.push(
         `${medallas[i]} <b>${escaparHtml(titulo(c.candidato))}</b>`,
-        `${escaparHtml(titulo(c.organizacion))}`,
+        `${escaparHtml(titulo(c.organizacion, true))}`,
         `${votos(c.votos)} votos · ${pct(c.porcentaje)}`,
       );
-      if (i < Math.min(candidatos.length, 3) - 1) lineas.push("");
+      if (i < candidatos.length - 1) lineas.push("");
     });
-    if (candidatos.length > 3) {
-      lineas.push(
-        "",
-        `…y ${candidatos.length - 3} candidato(s) más en el geoportal.`,
-      );
+    const restantes = Math.max(Number(provinciaFila.n_opciones ?? 0) - candidatos.length, 0);
+    if (restantes > 0) {
+      lineas.push("", `…y ${restantes} candidato(s) más en el geoportal.`);
     }
   }
 
-  const pendientes = Number(provincia.actas_pendientes ?? 0);
-  const total = Number(provincia.actas_total ?? 0);
+  const pendientes = Number(provinciaFila.actas_pendientes ?? 0);
+  const total = Number(provinciaFila.actas_total ?? 0);
   lineas.push(
     "",
-    `📊 Participación: ${pct(provincia.participacion)}`,
+    `📊 Participación: ${pct(provinciaFila.participacion)}`,
     pendientes > 0
       ? `📋 Actas: ${votos(total - pendientes)}/${votos(total)} · ${votos(pendientes)} pendiente(s)`
       : `📋 Actas: ${votos(total)} contabilizadas`,

@@ -1,14 +1,23 @@
 import { Suspense } from "react";
+import Acceso from "@/components/Acceso";
 import Geoportal from "@/components/Geoportal";
 import { consultar, consultarUna } from "@/lib/servidor";
+import { obtenerUsuarioSesion } from "@/lib/sesion";
 import type { Dignidad, Kpi } from "@/lib/tipos";
 
 async function Contenido() {
+  const usuario = await obtenerUsuarioSesion();
+  if (!usuario) {
+    return <Acceso />;
+  }
+
   const [dignidades, kpis, huella] = await Promise.all([
     consultar<Dignidad>(
       `SELECT cod_dignidad, dignidad, nivel_mapa, descripcion, orden
          FROM public.dignidades
+        WHERE cod_dignidad = ANY($1::smallint[])
         ORDER BY orden`,
+      [usuario.dignidades],
     ),
     consultar<Kpi>(
       `SELECT cod_dignidad,
@@ -24,13 +33,17 @@ async function Contenido() {
               territorios_completos,
               corte_cne
          FROM public.v_kpis
+        WHERE cod_dignidad = ANY($1::smallint[])
         ORDER BY cod_dignidad`,
+      [usuario.dignidades],
     ),
     consultarUna<{ huella: string }>("SELECT huella FROM public.v_huella"),
   ]);
 
   return (
     <Geoportal
+      key={usuario.usuario}
+      usuario={usuario}
       dignidades={dignidades}
       kpis={kpis}
       huellaInicial={huella?.huella ?? null}

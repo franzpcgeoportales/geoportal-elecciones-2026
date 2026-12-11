@@ -1,12 +1,12 @@
 import type { NextRequest } from "next/server";
 import { consultar } from "@/lib/servidor";
+import { exigirDignidad } from "@/lib/sesion";
 import type { Organizacion } from "@/lib/tipos";
 
 export async function GET(request: NextRequest) {
   const cod = Number(request.nextUrl.searchParams.get("dignidad") ?? 18);
-  if (!Number.isInteger(cod)) {
-    return Response.json({ error: "Dignidad no válida" }, { status: 400 });
-  }
+  const acceso = await exigirDignidad(cod);
+  if ("respuesta" in acceso) return acceso.respuesta;
 
   const filas = await consultar<Organizacion>(
     `SELECT organizacion,
@@ -22,5 +22,8 @@ export async function GET(request: NextRequest) {
     [cod],
   );
 
-  return Response.json({ organizaciones: filas }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json(
+    { organizaciones: filas },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }

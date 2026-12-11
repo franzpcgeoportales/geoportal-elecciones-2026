@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { consultar, consultarUna } from "@/lib/servidor";
+import { exigirDignidad } from "@/lib/sesion";
 
 type Fila = {
   candidato: string;
@@ -15,9 +16,8 @@ type Fila = {
  */
 export async function GET(request: NextRequest) {
   const cod = Number(request.nextUrl.searchParams.get("dignidad") ?? 23);
-  if (!Number.isInteger(cod)) {
-    return Response.json({ error: "Dignidad no válida" }, { status: 400 });
-  }
+  const acceso = await exigirDignidad(cod);
+  if ("respuesta" in acceso) return acceso.respuesta;
 
   const [candidatos, kpi] = await Promise.all([
     consultar<Fila>(
@@ -44,6 +44,6 @@ export async function GET(request: NextRequest) {
 
   return Response.json(
     { candidatos, votos_validos: kpi?.votos_validos ?? 0 },
-    { headers: { "Cache-Control": "no-store" } },
+    { headers: { "Cache-Control": "private, no-store" } },
   );
 }
