@@ -86,6 +86,8 @@ validadas, impugnadas y sin revisar.
 - Lectura: pública a través de `/api/validaciones?dignidad=18`.
 - Escritura: `POST /api/validaciones`; no requiere clave ni cuenta.
 - El **responsable** es obligatorio y queda visible junto con la observación.
+- Al ser una escritura pública, cualquier visitante puede registrar o corregir
+  una validación; el nombre del responsable queda a la vista.
 - Para impugnar se exige explicar el motivo en la observación.
 - Cada territorio tiene una sola validación vigente: al guardar de nuevo se
   actualiza (no se duplica).
