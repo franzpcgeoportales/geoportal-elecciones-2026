@@ -171,14 +171,26 @@ export function escaparHtml(texto: string): string {
     .replaceAll(">", "&gt;");
 }
 
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** Fecha corta y sin ambigüedad: "1 dic 2026, 08:05". */
 function fecha(texto: string): string {
   const valor = new Date(texto);
   if (Number.isNaN(valor.getTime())) return "sin fecha";
-  return new Intl.DateTimeFormat("es-EC", {
-    dateStyle: "short",
-    timeStyle: "short",
+  const partes = new Intl.DateTimeFormat("es-EC", {
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
     timeZone: "America/Guayaquil",
-  }).format(valor);
+  }).formatToParts(valor);
+  const dato = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? "";
+  const mes = MESES[Number(dato("month")) - 1] ?? "";
+  const hora = dato("hour").padStart(2, "0");
+  const minuto = dato("minute").padStart(2, "0");
+  return `${dato("day")} ${mes} ${dato("year")}, ${hora}:${minuto}`;
 }
 
 const DIGNIDAD: Record<number, string> = {
